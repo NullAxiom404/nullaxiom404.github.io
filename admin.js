@@ -6,7 +6,7 @@ async function run(fn){if(busy)return;busy=true;try{await fn();}catch(e){status(
 async function rpc(action,data={}){const r=await db.rpc('gm_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 function el(tag,text,parent){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(parent)parent.append(n);return n;}
 function btn(text,parent,fn){const b=el('button',text,parent);b.type='button';b.onclick=()=>run(fn);return b;}
-function clear(){accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
+function clear(){playersPanel.replaceChildren();accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
 async function init(){clear();showPanel('Übersicht');const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();await refreshCapacity();status('Administratorzugriff bestätigt.');}
 async function refresh(){const d=await rpc('list');$('invitations').replaceChildren();$('applications').replaceChildren();if(!d.invitations.length)el('p','Keine Einladungen vorhanden.',$('invitations'));
 for(const i of d.invitations){const a=el('article',undefined,$('invitations'));el('strong',i.label,a);el('p',i.revoked_at?'Widerrufen':i.redeemed_at?'Eingelöst':new Date(i.expires_at)<new Date()?'Abgelaufen':'Offen',a);el('small','Gültig bis '+new Date(i.expires_at).toLocaleString('de-DE'),a);if(!i.revoked_at&&!i.redeemed_at)btn('Widerrufen',a,async()=>{if(confirm('Einladung widerrufen?')){await rpc('revoke',{id:i.id});await refresh();}});}
@@ -39,11 +39,12 @@ heading(mod,'Moderation');mod.append($('networkRefresh'),$('moderation'));
 const overview=document.createElement('section');heading(overview,'Übersicht');el('p','Willkommen in der Spielleiterkonsole. Wähle einen Verwaltungsbereich aus.',overview);
 const operationsPanel=document.createElement('section'), archivePanel=document.createElement('section');
 const accountPanel=document.createElement('section');heading(accountPanel,'Kontoeinstellungen');const accountForm=passwordForm(accountPanel);
-const panels=[['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
+const playersPanel=document.createElement('section');
+const panels=[['Spieler',playersPanel],['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
 root.prepend(menu);for(const [,node] of panels)root.append(node);grid.remove();network.remove();
 let currentMenu='Übersicht';
 function showPanel(name){if(name!=='Kontoeinstellungen')accountForm.reset();if(name==='Übersicht'&&!root.hidden)run(refreshCapacity);currentMenu=name;for(const [label,node] of panels)node.hidden=label!==name;for(const b of menu.children){const selected=b.textContent===name;b.setAttribute('aria-current',selected?'page':'false');b.style.background=selected?'#52504b':'';b.style.borderColor=selected?'#bcb4a2':'';}}
-for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);};}
+for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);if(label==='Spieler')run(refreshPlayers);};}
 
 async function orpc(action,data={}){const r=await db.rpc('operations_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 const levels=['APPLICANT','PROSPECT','OBSERVER','CUSTODIAN','ARCHIVIST','AXIOM'];
@@ -79,5 +80,9 @@ function passwordForm(parent){
 const capacity=el('p','Kontenbelegung: — / 50',overview);
 async function refreshCapacity(){const r=await db.rpc('account_usage');if(r.error)throw r.error;capacity.textContent='Kontenbelegung: '+r.data.used+' / '+r.data.limit;}
 btn('Kontenbelegung aktualisieren',overview,refreshCapacity);
+async function playersRpc(action,data={}){const r=await db.rpc('players_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
+async function refreshPlayers(){const players=await playersRpc('list');playersPanel.replaceChildren();heading(playersPanel,'Spielerverwaltung');el('p',players.length+' / 50 Konten (einschließlich Spielleitung)',playersPanel);btn('Aktualisieren',playersPanel,refreshPlayers);
+for(const player of players){const card=el('article',undefined,playersPanel);el('h3',player.email||'Konto ohne E-Mail',card);el('p',(player.admin?'SPIELLEITUNG // ':'SPIELER // ')+(player.confirmed?'E-Mail bestätigt':'E-Mail unbestätigt'),card);el('small','Registriert: '+new Date(player.created_at).toLocaleString('de-DE'),card);for(const c of player.characters)el('p',c.name+' // '+c.clearance.toUpperCase()+' // '+({active:'AKTIV',missing:'VERMISST',deceased:'VERSTORBEN'}[c.lifecycle]||c.lifecycle),card);
+if(!player.admin){const active=player.characters.some(c=>c.lifecycle==='active');let fate=null;if(active)fate=field(card,'Status des aktiven Charakters nach Entfernung','select',[['missing','Vermisst'],['deceased','Verstorben']]);btn('Spielerkonto endgültig entfernen',card,async()=>{if(!confirm('Konto '+player.email+' endgültig löschen? Die Anmeldung wird entfernt, historische Charakterakten bleiben erhalten.'))return;await playersRpc('remove',{id:player.id,fate:fate?.value||'missing'});await refreshPlayers();await refreshCapacity();await refresh();await refreshNetwork();status('Spielerkonto entfernt.');});}}}
 showPanel('Übersicht');
 run(init);
