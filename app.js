@@ -1,13 +1,15 @@
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+const recoveryLink=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
 const db=createClient('https://wrwyyuuqdunfjgmkvrfw.supabase.co','sb_publishable_WH3hIotWuZ71dif__4jfcw_FUEN8tor');
 const $=id=>document.getElementById(id);
 let assessment=null;
 function status(s){$('status').textContent=s;}
 async function run(fn){try{await fn();}catch(e){status(e.message||'Verbindung fehlgeschlagen.');}}
 async function load(){
+ if(recoveryMode){showRecovery();return;}
  const {data:{session}}=await db.auth.getSession();
  $('auth').hidden=!!session;$('portal').hidden=!session;
- document.body.classList.toggle('authenticated',!!session);if(!session){accountPanel.hidden=true;accountForm.reset();opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
+ document.body.classList.toggle('authenticated',!!session);if(!session){searchPanel.hidden=true;searchPanel.replaceChildren();unreadIds=new Set();accountPanel.hidden=true;accountForm.reset();opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
  const {data,error}=await db.from('characters').select('id,display_name,clearance').order('created_at');if(error)throw error;
  $('records').hidden=!data.length;$('characters').replaceChildren();
  for(const c of data){const o=document.createElement('option');o.value=c.id;o.textContent=c.display_name+' // '+c.clearance.toUpperCase();$('characters').append(o);}
@@ -48,19 +50,19 @@ function setMenu(which,hasCharacter,clearance){
  nav.hidden=false;identityLabel.hidden=true;$('characters').hidden=true;
  const items=hasCharacter?[]:[['invite','Bewerbung']];
  if(hasCharacter){items.unshift(['assessment','Aufnahmeakte'],['message','Postfach']);if(clearance!=='applicant')items.splice(2,0,['directive','Direktiven'],['forum','Anwärterforum'],['operations','Fallakten']);if(['observer','custodian','archivist','axiom'].includes(clearance))items.push(['archive','Zentralarchiv']);}
- items.push(['account','Kontoeinstellungen']);active=items.some(([id])=>id===which)?which:items[0][0];
+ if(hasCharacter)items.push(['search','Suche']);items.push(['account','Kontoeinstellungen']);active=items.some(([id])=>id===which)?which:items[0][0];
  nav.replaceChildren();
- for(const [id,title] of items){const b=document.createElement('button');b.type='button';b.textContent=title;b.style.cssText='width:auto;flex:0 1 auto;margin:0;padding:10px 12px';b.setAttribute('aria-current',id===active?'page':'false');if(id===active){b.style.background='#52504b';b.style.borderColor='#bcb4a2';}b.onclick=()=>{setMenu(id,hasCharacter,clearance);if(['operations','archive'].includes(id))run(loadOperations);};nav.append(b);}
- $('access').hidden=active!=='invite';$('records').hidden=!hasCharacter||active==='invite'||active==='account';accountPanel.hidden=active!=='account';if(active!=='account')accountForm.reset();$('assessment').hidden=active!=='assessment';$('clearance').hidden=active==='invite';net.hidden=!['message','directive','forum'].includes(active);$('netForm').hidden=active!=='forum';opsPanel.hidden=!['operations','archive'].includes(active);renderNetwork();
+ for(const [id,title] of items){const b=document.createElement('button');b.type='button';b.textContent=id==='message'&&unreadIds.size?title+' ('+unreadIds.size+')':title;b.style.cssText='width:auto;flex:0 1 auto;margin:0;padding:10px 12px';b.setAttribute('aria-current',id===active?'page':'false');if(id===active){b.style.background='#52504b';b.style.borderColor='#bcb4a2';}b.onclick=()=>{setMenu(id,hasCharacter,clearance);if(['operations','archive'].includes(id))run(loadOperations);if(id==='search')run(loadSearch);if(id==='message')run(loadNetwork);};nav.append(b);}
+ $('access').hidden=active!=='invite';$('records').hidden=!hasCharacter||active==='invite'||active==='account';searchPanel.hidden=active!=='search';accountPanel.hidden=active!=='account';if(active!=='account')accountForm.reset();$('assessment').hidden=active!=='assessment';$('clearance').hidden=active==='invite';net.hidden=!['message','directive','forum'].includes(active);$('netForm').hidden=active!=='forum';opsPanel.hidden=!['operations','archive'].includes(active);renderNetwork();
 }
 function renderNetwork(){
  $('netPosts').replaceChildren();if(!networkData||!['message','directive','forum'].includes(active))return;
  const heading=document.createElement('h2');heading.textContent={message:'Persönliches Postfach',directive:'Direktiven',forum:'Anwärterforum'}[active];$('netPosts').append(heading);
  const posts=networkData.posts.filter(p=>p.kind===active);if(!posts.length){const p=document.createElement('p');p.textContent='Keine Einträge.';$('netPosts').append(p);}
- for(const p of posts){const article=document.createElement('article');article.style.cssText='border-top:1px solid #444;padding:12px 0;overflow-wrap:anywhere';const title=document.createElement('small');title.textContent=p.author_name+' // '+new Date(p.created_at).toLocaleString('de-DE');const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.textContent=p.body;article.append(title,body);$('netPosts').append(article);}
+ for(const p of posts){const article=document.createElement('article');article.style.cssText='border-top:1px solid #444;padding:12px 0;overflow-wrap:anywhere';const title=document.createElement('small');title.textContent=p.author_name+' // '+new Date(p.created_at).toLocaleString('de-DE');const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.textContent=p.body;article.append(title,body);if(active==='message'&&unreadIds.has(p.id)){const badge=opEl('strong','UNGelesen',article);badge.textContent='UNGELESEN';badge.style.color='#d8b394';opButton('Als gelesen markieren',article,async()=>{await maintenance('mark_read',{ids:[p.id]});await loadNetwork();});}$('netPosts').append(article);}
 }
 let requestNumber=0;
-async function loadNetwork(reset=false){const seq=++requestNumber;const id=$('characters').value;const d=await netRpc('read');if(seq!==requestNumber||id!==$('characters').value||$('portal').hidden)return;networkData=d;if(reset)$('netBody').value='';setMenu(reset?'assessment':active,true,d.clearance);}
+async function loadNetwork(reset=false){const seq=++requestNumber;const id=$('characters').value;const [d,unread]=await Promise.all([netRpc('read'),maintenance('unread')]);if(seq!==requestNumber||id!==$('characters').value||$('portal').hidden)return;networkData=d;unreadIds=new Set(unread);if(reset)$('netBody').value='';setMenu(reset?'assessment':active,true,d.clearance);}
 $('netRefresh').onclick=()=>run(loadNetwork);$('netForm').onsubmit=e=>{e.preventDefault();run(async()=>{await netRpc('post',{body:$('netBody').value});$('netBody').value='';await loadNetwork();status('Beitrag übermittelt.');});};
 
 
@@ -78,16 +80,15 @@ async function evidenceRpc(action,data){const r=await db.rpc('evidence_action',{
 const evidenceBucket=db.storage.from('nullaxiom-evidence');
 async function downloadEvidence(file){const r=await evidenceBucket.download(file.id);if(r.error)throw r.error;const url=URL.createObjectURL(r.data);const link=document.createElement('a');link.href=url;link.download=file.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 
-function evidencePanel(parent,target){const area=opEl('section',null,parent);let loaded=false;opButton('Dateianhänge anzeigen',area,async()=>{if(loaded)return;const files=await evidenceRpc('list',target);loaded=true;if(!files.length)opEl('p','Keine Dateianhänge.',area);for(const file of files){const row=opEl('div',null,area);opEl('small',file.filename+' // '+Math.ceil(file.size_bytes/1024)+' KB',row);opButton('Datei herunterladen',row,()=>downloadEvidence(file));if(file.mime.startsWith('image/')||file.mime.startsWith('audio/')){
+function evidencePanel(parent,target){const area=opEl('section',null,parent);let loaded=false;opButton('Dateianhänge anzeigen',area,async()=>{if(loaded)return;const files=await evidenceRpc('list',target);loaded=true;if(!files.length)opEl('p','Keine Dateianhänge.',area);for(const file of files){const row=opEl('div',null,area);opEl('small',file.filename+' // '+Math.ceil(file.size_bytes/1024)+' KB',row);opButton('Datei herunterladen',row,()=>downloadEvidence(file));if(file.mime.startsWith('image/')||file.mime.startsWith('audio/')||file.mime==='application/pdf'){
  let media=null,previewUrl=null,loading=false;
  const previewButton=opButton('Vorschau',row,async()=>{
   if(loading)return;
   if(media){if(media.tagName==='AUDIO')media.pause();media.remove();media=null;URL.revokeObjectURL(previewUrl);previewUrl=null;previewButton.textContent='Vorschau';previewButton.setAttribute('aria-expanded','false');return;}
   loading=true;previewButton.disabled=true;previewButton.textContent='Vorschau wird geladen …';
   try{const r=await evidenceBucket.download(file.id);if(r.error)throw r.error;if(!row.isConnected)return;
-   previewUrl=URL.createObjectURL(r.data);media=document.createElement(file.mime.startsWith('image/')?'img':'audio');media.src=previewUrl;media.style.cssText='display:block;max-width:100%;margin-top:12px';media.alt=file.filename;media.controls=true;row.append(media);
-   const currentUrl=previewUrl;
-   setTimeout(()=>URL.revokeObjectURL(currentUrl),120000);
+   previewUrl=URL.createObjectURL(file.mime==='application/pdf'?new Blob([r.data],{type:'application/pdf'}):r.data);media=document.createElement(file.mime==='application/pdf'?'iframe':file.mime.startsWith('image/')?'img':'audio');media.src=previewUrl;media.style.cssText='display:block;max-width:100%;margin-top:12px';media.alt=file.filename;media.controls=true;if(file.mime==='application/pdf'){media.title=file.filename;media.style.width='100%';media.style.height='min(75vh,760px)';media.style.border='1px solid #444';}row.append(media);
+   const currentUrl=previewUrl;const currentMedia=media;const observer=new MutationObserver(()=>{if(!currentMedia.isConnected){URL.revokeObjectURL(currentUrl);observer.disconnect();}});observer.observe(document.body,{childList:true,subtree:true});
    previewButton.setAttribute('aria-expanded','true');
   }finally{loading=false;previewButton.disabled=false;previewButton.textContent=media?'Vorschau schließen':'Vorschau';}
  });previewButton.setAttribute('aria-expanded','false');
@@ -103,4 +104,25 @@ function passwordForm(parent){
 }
 
 const accountPanel=document.createElement('section');accountPanel.hidden=true;const accountTitle=document.createElement('h2');accountTitle.textContent='Kontoeinstellungen (OOC)';accountPanel.append(accountTitle);const accountForm=passwordForm(accountPanel);$('portal').insertBefore(accountPanel,$('logout'));
+
+let unreadIds=new Set();
+async function maintenance(action,data={}){const r=await db.rpc('maintenance_action',{p_action:action,p_data:{character:$('characters').value,...data}});if(r.error)throw r.error;return r.data;}
+const searchPanel=document.createElement('section');searchPanel.hidden=true;$('records').append(searchPanel);
+let searchSeq=0;
+async function loadSearch(){const seq=++searchSeq,identity=$('characters').value;searchPanel.replaceChildren();opEl('h2','INTELLIGENCE // SUCHE',searchPanel);const loading=opEl('p','Freigegebene Inhalte werden geladen …',searchPanel);
+const network=await netRpc('read');const records=network.clearance==='applicant'?{operations:[],archive:[]}:await opRpc('read');if(seq!==searchSeq||identity!==$('characters').value||active!=='search'||$('portal').hidden)return;loading.remove();
+const index=[];for(const o of records.operations){index.push({kind:'Fallakte',title:o.reference+' // '+o.title,body:o.briefing});for(const d of o.documents)index.push({kind:'Dokument',title:o.reference+' // '+d.title,body:d.body});for(const r of o.reports)index.push({kind:'Ermittlungsbericht',title:o.reference+' // '+r.author,body:r.body});}
+for(const a of records.archive)index.push({kind:'Zentralarchiv',title:a.category+' // '+a.title,body:a.body});for(const p of network.posts)index.push({kind:{message:'Postfach',forum:'Forum',directive:'Direktive'}[p.kind]||p.kind,title:p.author_name+' // '+new Date(p.created_at).toLocaleString('de-DE'),body:p.body});
+const input=opEl('input',null,searchPanel);input.type='search';input.placeholder='Suchbegriff eingeben';input.setAttribute('aria-label','Globale Suche');const results=opEl('div',null,searchPanel);function draw(){results.replaceChildren();const term=input.value.trim().toLocaleLowerCase('de-DE');if(!term){opEl('p','Suche in allen aktuell zugänglichen Fallakten, Dokumenten, Berichten, Archiv- und Netzwerkbeiträgen.',results);return;}const matches=index.filter(x=>(x.kind+' '+x.title+' '+x.body).toLocaleLowerCase('de-DE').includes(term));opEl('p',matches.length+' Treffer',results);for(const x of matches){const d=opEl('details',null,results);opEl('summary',x.kind+' // '+x.title,d);opText(x.body,d);}}input.oninput=draw;draw();}
+let recoveryMode=recoveryLink;
+const resetRequest=document.createElement('form');resetRequest.hidden=true;resetRequest.innerHTML='<h2>Passwort vergessen</h2><label>E-Mail-Adresse<input type="email" required autocomplete="email"></label><button>Wiederherstellungslink anfordern</button><button type="button" class="secondary">Zurück</button>';$('auth').append(resetRequest);
+const forgot=opButton('Passwort vergessen', $('login'), async()=>{resetRequest.querySelector('input').value=$('email').value;$('login').hidden=true;signup.hidden=true;resetRequest.hidden=false;});forgot.className='secondary';
+resetRequest.querySelector('button[type="button"]').onclick=()=>{resetRequest.reset();resetRequest.hidden=true;$('login').hidden=false;};
+resetRequest.onsubmit=e=>{e.preventDefault();run(async()=>{const email=resetRequest.querySelector('input').value.trim();const r=await db.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/'});if(r.error)throw r.error;resetRequest.reset();resetRequest.hidden=true;$('login').hidden=false;status('Sofern ein Konto existiert, wurde ein Wiederherstellungslink angefordert.');});};
+const recoveryForm=document.createElement('form');recoveryForm.hidden=true;recoveryForm.innerHTML='<h2>Neues Passwort festlegen</h2><label>Neues Passwort<input type="password" minlength="12" maxlength="72" required autocomplete="new-password"></label><label>Passwort bestätigen<input type="password" minlength="12" maxlength="72" required autocomplete="new-password"></label><button>Passwort speichern</button><button type="button" class="secondary">Abbrechen</button>';$('auth').append(recoveryForm);
+function showRecovery(){$('auth').hidden=false;$('portal').hidden=true;$('login').hidden=true;signup.hidden=true;resetRequest.hidden=true;recoveryForm.hidden=false;}
+async function endRecovery(){await db.auth.signOut({scope:'local'});recoveryMode=false;recoveryForm.reset();recoveryForm.hidden=true;$('login').hidden=false;await load();}
+recoveryForm.querySelector('button[type="button"]').onclick=()=>run(endRecovery);
+recoveryForm.onsubmit=e=>{e.preventDefault();run(async()=>{const [a,b]=Array.from(recoveryForm.querySelectorAll('input'),i=>i.value);if(a!==b)throw Error('Die Passwörter stimmen nicht überein.');if(new TextEncoder().encode(a).length>72)throw Error('Passwort zu lang.');const {data:{session}}=await db.auth.getSession();if(!session)throw Error('Wiederherstellungslink ungültig oder abgelaufen.');const r=await db.auth.updateUser({password:a});if(r.error)throw r.error;await endRecovery();status('Passwort geändert. Bitte erneut anmelden.');});};
+db.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY'){recoveryMode=true;showRecovery();}});
 run(load);
