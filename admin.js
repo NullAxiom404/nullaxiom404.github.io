@@ -7,7 +7,7 @@ async function rpc(action,data={}){const r=await db.rpc('gm_action',{p_action:ac
 function el(tag,text,parent){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(parent)parent.append(n);return n;}
 function btn(text,parent,fn){const b=el('button',text,parent);b.type='button';b.onclick=()=>run(fn);return b;}
 function clear(){ $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
-async function init(){clear();const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();status('Administratorzugriff bestätigt.');}
+async function init(){clear();showPanel('Übersicht');const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();status('Administratorzugriff bestätigt.');}
 async function refresh(){const d=await rpc('list');$('invitations').replaceChildren();$('applications').replaceChildren();if(!d.invitations.length)el('p','Keine Einladungen vorhanden.',$('invitations'));
 for(const i of d.invitations){const a=el('article',undefined,$('invitations'));el('strong',i.label,a);el('p',i.revoked_at?'Widerrufen':i.redeemed_at?'Eingelöst':new Date(i.expires_at)<new Date()?'Abgelaufen':'Offen',a);el('small','Gültig bis '+new Date(i.expires_at).toLocaleString('de-DE'),a);if(!i.revoked_at&&!i.redeemed_at)btn('Widerrufen',a,async()=>{if(confirm('Einladung widerrufen?')){await rpc('revoke',{id:i.id});await refresh();}});}
 if(!d.applications.length)el('p','Noch keine Bewerbungen.',$('applications'));
@@ -28,4 +28,19 @@ $('npcForm').onsubmit=e=>{e.preventDefault();run(async()=>{await nrpc('gm_npc',{
 $('sendForm').onsubmit=e=>{e.preventDefault();run(async()=>{await nrpc('gm_send',{npc:$('sender').value,kind:$('kind').value,recipient:$('kind').value==='message'?$('recipient').value:null,body:$('body').value});$('body').value='';await refreshNetwork();status('Mitteilung veröffentlicht.');});};
 $('networkRefresh').onclick=()=>run(refreshNetwork);
 
+
+const menu=document.createElement('nav');menu.setAttribute('aria-label','Spielleiter Navigation');menu.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin:20px 0';
+const root=$('console'), grid=root.querySelector('.grid'), recruitment=grid.children[0], invitations=grid.children[1], evaluation=$('applications').parentElement;
+const npc=document.createElement('section'), send=document.createElement('section'), mod=document.createElement('section');
+function heading(node,t){el('h2',t,node);}
+heading(npc,'NSC-Verwaltung');npc.append($('npcForm'));
+heading(send,'Nachrichten und Direktiven');send.append($('sendForm'));
+heading(mod,'Moderation');mod.append($('networkRefresh'),$('moderation'));
+const overview=document.createElement('section');heading(overview,'Übersicht');el('p','Willkommen in der Spielleiterkonsole. Wähle einen Verwaltungsbereich aus.',overview);
+const panels=[['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
+root.prepend(menu);for(const [,node] of panels)root.append(node);grid.remove();network.remove();
+let currentMenu='Übersicht';
+function showPanel(name){currentMenu=name;for(const [label,node] of panels)node.hidden=label!==name;for(const b of menu.children){const selected=b.textContent===name;b.setAttribute('aria-current',selected?'page':'false');b.style.background=selected?'#52504b':'';b.style.borderColor=selected?'#bcb4a2':'';}}
+for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>showPanel(label);}
+showPanel('Übersicht');
 run(init);
