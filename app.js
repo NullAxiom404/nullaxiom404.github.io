@@ -11,7 +11,7 @@ async function load(){
  const {data,error}=await db.from('characters').select('id,display_name,clearance').order('created_at');if(error)throw error;
  $('records').hidden=!data.length;$('characters').replaceChildren();
  for(const c of data){const o=document.createElement('option');o.value=c.id;o.textContent=c.display_name+' // '+c.clearance.toUpperCase();$('characters').append(o);}
- if(data.length){await openCharacter();}else{$('assessment').hidden=true;setMenu('invite',false,'applicant');}
+ if(data.length){await openCharacter();}else{networkData=null;assessment=null;$('assessment').hidden=true;$('questions').replaceChildren();$('response').value='';setMenu('invite',false,'applicant');}
 }
 async function openCharacter(){
  const requested=$('characters').value;net.hidden=true;$('netPosts').replaceChildren();
@@ -41,8 +41,8 @@ const identityLabel=$('records').querySelector('label[for="characters"]');
 $('portal').insertBefore(identityLabel,nav);
 $('portal').insertBefore($('characters'),nav);
 function setMenu(which,hasCharacter,clearance){
- nav.hidden=false;identityLabel.hidden=!hasCharacter;$('characters').hidden=!hasCharacter;
- const items=[['invite','Neue Identität']];
+ nav.hidden=false;identityLabel.hidden=true;$('characters').hidden=true;
+ const items=hasCharacter?[]:[['invite','Bewerbung']];
  if(hasCharacter){items.unshift(['assessment','Aufnahmeakte'],['message','Postfach']);if(clearance!=='applicant')items.splice(2,0,['directive','Direktiven'],['forum','Anwärterforum']);}
  active=items.some(([id])=>id===which)?which:items[0][0];
  nav.replaceChildren();
