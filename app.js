@@ -74,6 +74,19 @@ async function evidenceRpc(action,data){const r=await db.rpc('evidence_action',{
 const evidenceBucket=db.storage.from('nullaxiom-evidence');
 async function downloadEvidence(file){const r=await evidenceBucket.download(file.id);if(r.error)throw r.error;const url=URL.createObjectURL(r.data);const link=document.createElement('a');link.href=url;link.download=file.filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 
-function evidencePanel(parent,target){const area=opEl('section',null,parent);let loaded=false;opButton('Dateianhänge anzeigen',area,async()=>{if(loaded)return;const files=await evidenceRpc('list',target);loaded=true;if(!files.length)opEl('p','Keine Dateianhänge.',area);for(const file of files){const row=opEl('div',null,area);opEl('small',file.filename+' // '+Math.ceil(file.size_bytes/1024)+' KB',row);opButton('Datei herunterladen',row,()=>downloadEvidence(file));if(file.mime.startsWith('image/')||file.mime.startsWith('audio/'))opButton('Vorschau',row,async()=>{const r=await evidenceBucket.download(file.id);if(r.error)throw r.error;const url=URL.createObjectURL(r.data);const media=document.createElement(file.mime.startsWith('image/')?'img':'audio');media.src=url;media.style.maxWidth='100%';media.alt=file.filename;media.controls=true;row.append(media);setTimeout(()=>URL.revokeObjectURL(url),120000);});}});}
+function evidencePanel(parent,target){const area=opEl('section',null,parent);let loaded=false;opButton('Dateianhänge anzeigen',area,async()=>{if(loaded)return;const files=await evidenceRpc('list',target);loaded=true;if(!files.length)opEl('p','Keine Dateianhänge.',area);for(const file of files){const row=opEl('div',null,area);opEl('small',file.filename+' // '+Math.ceil(file.size_bytes/1024)+' KB',row);opButton('Datei herunterladen',row,()=>downloadEvidence(file));if(file.mime.startsWith('image/')||file.mime.startsWith('audio/')){
+ let media=null,previewUrl=null,loading=false;
+ const previewButton=opButton('Vorschau',row,async()=>{
+  if(loading)return;
+  if(media){if(media.tagName==='AUDIO')media.pause();media.remove();media=null;URL.revokeObjectURL(previewUrl);previewUrl=null;previewButton.textContent='Vorschau';previewButton.setAttribute('aria-expanded','false');return;}
+  loading=true;previewButton.disabled=true;previewButton.textContent='Vorschau wird geladen …';
+  try{const r=await evidenceBucket.download(file.id);if(r.error)throw r.error;if(!row.isConnected)return;
+   previewUrl=URL.createObjectURL(r.data);media=document.createElement(file.mime.startsWith('image/')?'img':'audio');media.src=previewUrl;media.style.cssText='display:block;max-width:100%;margin-top:12px';media.alt=file.filename;media.controls=true;row.append(media);
+   const currentUrl=previewUrl;
+   setTimeout(()=>URL.revokeObjectURL(currentUrl),120000);
+   previewButton.setAttribute('aria-expanded','true');
+  }finally{loading=false;previewButton.disabled=false;previewButton.textContent=media?'Vorschau schließen':'Vorschau';}
+ });previewButton.setAttribute('aria-expanded','false');
+}}});}
 
 run(load);
