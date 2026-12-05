@@ -6,8 +6,8 @@ async function run(fn){if(busy)return;busy=true;try{await fn();}catch(e){status(
 async function rpc(action,data={}){const r=await db.rpc('gm_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 function el(tag,text,parent){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(parent)parent.append(n);return n;}
 function btn(text,parent,fn){const b=el('button',text,parent);b.type='button';b.onclick=()=>run(fn);return b;}
-function clear(){operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
-async function init(){clear();showPanel('Übersicht');const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();status('Administratorzugriff bestätigt.');}
+function clear(){accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
+async function init(){clear();showPanel('Übersicht');const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();await refreshCapacity();status('Administratorzugriff bestätigt.');}
 async function refresh(){const d=await rpc('list');$('invitations').replaceChildren();$('applications').replaceChildren();if(!d.invitations.length)el('p','Keine Einladungen vorhanden.',$('invitations'));
 for(const i of d.invitations){const a=el('article',undefined,$('invitations'));el('strong',i.label,a);el('p',i.revoked_at?'Widerrufen':i.redeemed_at?'Eingelöst':new Date(i.expires_at)<new Date()?'Abgelaufen':'Offen',a);el('small','Gültig bis '+new Date(i.expires_at).toLocaleString('de-DE'),a);if(!i.revoked_at&&!i.redeemed_at)btn('Widerrufen',a,async()=>{if(confirm('Einladung widerrufen?')){await rpc('revoke',{id:i.id});await refresh();}});}
 if(!d.applications.length)el('p','Noch keine Bewerbungen.',$('applications'));
@@ -38,10 +38,11 @@ heading(send,'Nachrichten und Direktiven');send.append($('sendForm'));
 heading(mod,'Moderation');mod.append($('networkRefresh'),$('moderation'));
 const overview=document.createElement('section');heading(overview,'Übersicht');el('p','Willkommen in der Spielleiterkonsole. Wähle einen Verwaltungsbereich aus.',overview);
 const operationsPanel=document.createElement('section'), archivePanel=document.createElement('section');
-const panels=[['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
+const accountPanel=document.createElement('section');heading(accountPanel,'Kontoeinstellungen');const accountForm=passwordForm(accountPanel);
+const panels=[['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
 root.prepend(menu);for(const [,node] of panels)root.append(node);grid.remove();network.remove();
 let currentMenu='Übersicht';
-function showPanel(name){currentMenu=name;for(const [label,node] of panels)node.hidden=label!==name;for(const b of menu.children){const selected=b.textContent===name;b.setAttribute('aria-current',selected?'page':'false');b.style.background=selected?'#52504b':'';b.style.borderColor=selected?'#bcb4a2':'';}}
+function showPanel(name){if(name!=='Kontoeinstellungen')accountForm.reset();if(name==='Übersicht'&&!root.hidden)run(refreshCapacity);currentMenu=name;for(const [label,node] of panels)node.hidden=label!==name;for(const b of menu.children){const selected=b.textContent===name;b.setAttribute('aria-current',selected?'page':'false');b.style.background=selected?'#52504b':'';b.style.borderColor=selected?'#bcb4a2':'';}}
 for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);};}
 
 async function orpc(action,data={}){const r=await db.rpc('operations_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
@@ -66,5 +67,17 @@ function manageEvidence(parent,target){const area=disclosure(parent,'Dateianhän
 async function redraw(){const files=await evidenceRpc('list',target);list.replaceChildren();if(!files.length)el('p','Keine Dateianhänge.',list);for(const f of files){const row=el('article',undefined,list);el('p',f.filename+' // '+Math.ceil(f.size_bytes/1024)+' KB'+(f.ready?'':' // Upload unvollständig'),row);if(f.ready)btn('Herunterladen',row,()=>downloadEvidence(f));if(!f.ready)btn('Upload bestätigen',row,async()=>{await evidenceRpc('finish',{id:f.id});await redraw();});btn('Entfernen',row,async()=>{if(!confirm('Datei endgültig entfernen?'))return;const r=await evidenceBucket.remove([f.id]);if(r.error)throw r.error;await evidenceRpc('remove',{id:f.id});await redraw();});}}
 btn('Anhänge aktualisieren',area,redraw);area.addEventListener('toggle',()=>{if(area.open)run(redraw);});form.onsubmit=e=>{e.preventDefault();run(async()=>{const f=input.files[0];if(!f||!allowedEvidence.includes(f.type)||f.size<1||f.size>20971520)throw Error('Ungültiger Dateityp oder Dateigröße.');const reserved=await evidenceRpc('reserve',{...target,filename:f.name,mime:f.type,size:f.size});const r=await evidenceBucket.upload(reserved.id,f,{contentType:f.type,upsert:false,cacheControl:'0'});if(r.error){await redraw();throw r.error;}await evidenceRpc('finish',{id:reserved.id});input.value='';await redraw();status('Datei gespeichert. Freigabe richtet sich nach dem Dokument.');});};}
 
+
+function passwordForm(parent){
+ const form=document.createElement('form');parent.append(form);const fields=[];
+ for(const [label,auto] of [['Aktuelles Passwort','current-password'],['Neues Passwort','new-password'],['Neues Passwort bestätigen','new-password']]){const l=document.createElement('label');l.textContent=label;const i=document.createElement('input');i.type='password';i.autocomplete=auto;i.required=true;if(auto==='new-password'){i.minLength=12;i.maxLength=72;}l.append(i);form.append(l);fields.push(i);}
+ const b=document.createElement('button');b.textContent='Passwort ändern';form.append(b);
+ form.onsubmit=e=>{e.preventDefault();if(b.disabled)return;run(async()=>{b.disabled=true;try{const [current,next,confirm]=fields.map(i=>i.value);if(next!==confirm)throw Error('Die neuen Passwörter stimmen nicht überein.');if(next===current)throw Error('Bitte ein anderes Passwort wählen.');if(new TextEncoder().encode(next).length>72)throw Error('Das neue Passwort darf maximal 72 UTF-8-Bytes umfassen.');const {data:{user},error:ue}=await db.auth.getUser();if(ue||!user?.email)throw Error('Bitte erneut anmelden.');const {data,error}=await db.auth.signInWithPassword({email:user.email,password:current});if(error||data.user?.id!==user.id)throw Error('Das aktuelle Passwort konnte nicht bestätigt werden.');const r=await db.auth.updateUser({password:next});if(r.error)throw r.error;form.reset();status('Passwort erfolgreich geändert.');}finally{b.disabled=false;fields[0].value='';}});};
+ return form;
+}
+
+const capacity=el('p','Kontenbelegung: — / 50',overview);
+async function refreshCapacity(){const r=await db.rpc('account_usage');if(r.error)throw r.error;capacity.textContent='Kontenbelegung: '+r.data.used+' / '+r.data.limit;}
+btn('Kontenbelegung aktualisieren',overview,refreshCapacity);
 showPanel('Übersicht');
 run(init);
