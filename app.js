@@ -7,7 +7,7 @@ async function run(fn){try{await fn();}catch(e){status(e.message||'Verbindung fe
 async function load(){
  const {data:{session}}=await db.auth.getSession();
  $('auth').hidden=!!session;$('portal').hidden=!session;
- document.body.classList.toggle('authenticated',!!session);if(!session){networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
+ document.body.classList.toggle('authenticated',!!session);if(!session){opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
  const {data,error}=await db.from('characters').select('id,display_name,clearance').order('created_at');if(error)throw error;
  $('records').hidden=!data.length;$('characters').replaceChildren();
  for(const c of data){const o=document.createElement('option');o.value=c.id;o.textContent=c.display_name+' // '+c.clearance.toUpperCase();$('characters').append(o);}
@@ -43,11 +43,11 @@ $('portal').insertBefore($('characters'),nav);
 function setMenu(which,hasCharacter,clearance){
  nav.hidden=false;identityLabel.hidden=true;$('characters').hidden=true;
  const items=hasCharacter?[]:[['invite','Bewerbung']];
- if(hasCharacter){items.unshift(['assessment','Aufnahmeakte'],['message','Postfach']);if(clearance!=='applicant')items.splice(2,0,['directive','Direktiven'],['forum','Anwärterforum']);}
+ if(hasCharacter){items.unshift(['assessment','Aufnahmeakte'],['message','Postfach']);if(clearance!=='applicant')items.splice(2,0,['directive','Direktiven'],['forum','Anwärterforum'],['operations','Fallakten']);if(['observer','custodian','archivist','axiom'].includes(clearance))items.push(['archive','Zentralarchiv']);}
  active=items.some(([id])=>id===which)?which:items[0][0];
  nav.replaceChildren();
- for(const [id,title] of items){const b=document.createElement('button');b.type='button';b.textContent=title;b.style.cssText='width:auto;flex:0 1 auto;margin:0;padding:10px 12px';b.setAttribute('aria-current',id===active?'page':'false');if(id===active){b.style.background='#52504b';b.style.borderColor='#bcb4a2';}b.onclick=()=>setMenu(id,hasCharacter,clearance);nav.append(b);}
- $('access').hidden=active!=='invite';$('records').hidden=!hasCharacter||active==='invite';$('assessment').hidden=active!=='assessment';$('clearance').hidden=active==='invite';net.hidden=!['message','directive','forum'].includes(active);$('netForm').hidden=active!=='forum';renderNetwork();
+ for(const [id,title] of items){const b=document.createElement('button');b.type='button';b.textContent=title;b.style.cssText='width:auto;flex:0 1 auto;margin:0;padding:10px 12px';b.setAttribute('aria-current',id===active?'page':'false');if(id===active){b.style.background='#52504b';b.style.borderColor='#bcb4a2';}b.onclick=()=>{setMenu(id,hasCharacter,clearance);if(['operations','archive'].includes(id))run(loadOperations);};nav.append(b);}
+ $('access').hidden=active!=='invite';$('records').hidden=!hasCharacter||active==='invite';$('assessment').hidden=active!=='assessment';$('clearance').hidden=active==='invite';net.hidden=!['message','directive','forum'].includes(active);$('netForm').hidden=active!=='forum';opsPanel.hidden=!['operations','archive'].includes(active);renderNetwork();
 }
 function renderNetwork(){
  $('netPosts').replaceChildren();if(!networkData||!['message','directive','forum'].includes(active))return;
@@ -59,4 +59,14 @@ let requestNumber=0;
 async function loadNetwork(reset=false){const seq=++requestNumber;const id=$('characters').value;const d=await netRpc('read');if(seq!==requestNumber||id!==$('characters').value||$('portal').hidden)return;networkData=d;if(reset)$('netBody').value='';setMenu(reset?'assessment':active,true,d.clearance);}
 $('netRefresh').onclick=()=>run(loadNetwork);$('netForm').onsubmit=e=>{e.preventDefault();run(async()=>{await netRpc('post',{body:$('netBody').value});$('netBody').value='';await loadNetwork();status('Beitrag übermittelt.');});};
 
+
+const opsPanel=document.createElement('section');opsPanel.hidden=true;$('records').append(opsPanel);
+function opEl(tag,value,parent){const n=document.createElement(tag);if(value!==null)n.textContent=value;if(parent)parent.append(n);return n;}
+function opButton(label,parent,fn){const b=opEl('button',label,parent);b.type='button';b.onclick=()=>run(fn);return b;}
+function opText(body,parent){const p=opEl('p',body,parent);p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';return p;}
+async function opRpc(action,data={}){const r=await db.rpc('operations_action',{p_action:action,p_data:{character:$('characters').value,...data}});if(r.error)throw r.error;return r.data;}
+let opsSeq=0;
+async function loadOperations(){const seq=++opsSeq,view=active,identity=$('characters').value;opsPanel.replaceChildren();opEl('p','Synchronisiere Akten …',opsPanel);const d=await opRpc('read');if(seq!==opsSeq||view!==active||identity!==$('characters').value||$('portal').hidden)return;opsPanel.replaceChildren();opEl('h2',view==='operations'?'OPERATIONS // FALLAKTEN':'ARCHIVES // ZENTRALARCHIV',opsPanel);opButton('Aktualisieren',opsPanel,loadOperations);
+if(view==='operations'){if(!d.operations.length)opEl('p','Keine Fallakten freigegeben.',opsPanel);for(const o of d.operations){const card=opEl('details',null,opsPanel);card.style.cssText='border-top:1px solid #444;padding:14px 0';opEl('summary',o.reference+' // '+o.title+' // '+o.status.toUpperCase(),card);opEl('small','CLEARANCE '+o.min_level,card);opEl('h2','Briefing',card);opText(o.briefing,card);opEl('h2','Dokumente',card);if(!o.documents.length)opEl('p','Keine Dokumente freigegeben.',card);for(const doc of o.documents){const detail=opEl('details',null,card);opEl('summary',doc.title,detail);opText(doc.body,detail);}opEl('h2','Ermittlungsprotokoll',card);for(const r of o.reports){opEl('small',r.author+' // '+new Date(r.created_at).toLocaleString('de-DE'),card);opText(r.body,card);}if(o.status==='open'){const form=opEl('form',null,card);const t=opEl('textarea',null,form);t.required=true;t.maxLength=30000;t.setAttribute('aria-label','Ermittlungsbericht');opEl('button','Bericht einreichen',form);form.onsubmit=e=>{e.preventDefault();run(async()=>{await opRpc('report',{id:o.id,body:t.value});await loadOperations();status('Bericht übermittelt.');});};}}}
+else{const search=opEl('input',null,opsPanel);search.placeholder='Archiv durchsuchen';search.setAttribute('aria-label','Archiv durchsuchen');const list=opEl('div',null,opsPanel);function draw(){list.replaceChildren();const term=search.value.toLowerCase();const entries=d.archive.filter(e=>(e.category+' '+e.title+' '+e.body).toLowerCase().includes(term));if(!entries.length)opEl('p','Keine freigegebenen Einträge.',list);for(const e of entries){const card=opEl('details',null,list);opEl('summary',e.category+' // '+e.title,card);opEl('small','CLEARANCE '+e.min_level,card);opText(e.body,card);}}search.oninput=draw;draw();}}
 run(load);
