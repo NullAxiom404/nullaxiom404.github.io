@@ -7,7 +7,7 @@ async function run(fn){try{await fn();}catch(e){status(e.message||'Verbindung fe
 async function load(){
  const {data:{session}}=await db.auth.getSession();
  $('auth').hidden=!!session;$('portal').hidden=!session;
- document.body.classList.toggle('authenticated',!!session);if(!session){opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
+ document.body.classList.toggle('authenticated',!!session);if(!session){accountPanel.hidden=true;accountForm.reset();opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
  const {data,error}=await db.from('characters').select('id,display_name,clearance').order('created_at');if(error)throw error;
  $('records').hidden=!data.length;$('characters').replaceChildren();
  for(const c of data){const o=document.createElement('option');o.value=c.id;o.textContent=c.display_name+' // '+c.clearance.toUpperCase();$('characters').append(o);}
@@ -44,10 +44,10 @@ function setMenu(which,hasCharacter,clearance){
  nav.hidden=false;identityLabel.hidden=true;$('characters').hidden=true;
  const items=hasCharacter?[]:[['invite','Bewerbung']];
  if(hasCharacter){items.unshift(['assessment','Aufnahmeakte'],['message','Postfach']);if(clearance!=='applicant')items.splice(2,0,['directive','Direktiven'],['forum','Anwärterforum'],['operations','Fallakten']);if(['observer','custodian','archivist','axiom'].includes(clearance))items.push(['archive','Zentralarchiv']);}
- active=items.some(([id])=>id===which)?which:items[0][0];
+ items.push(['account','Kontoeinstellungen']);active=items.some(([id])=>id===which)?which:items[0][0];
  nav.replaceChildren();
  for(const [id,title] of items){const b=document.createElement('button');b.type='button';b.textContent=title;b.style.cssText='width:auto;flex:0 1 auto;margin:0;padding:10px 12px';b.setAttribute('aria-current',id===active?'page':'false');if(id===active){b.style.background='#52504b';b.style.borderColor='#bcb4a2';}b.onclick=()=>{setMenu(id,hasCharacter,clearance);if(['operations','archive'].includes(id))run(loadOperations);};nav.append(b);}
- $('access').hidden=active!=='invite';$('records').hidden=!hasCharacter||active==='invite';$('assessment').hidden=active!=='assessment';$('clearance').hidden=active==='invite';net.hidden=!['message','directive','forum'].includes(active);$('netForm').hidden=active!=='forum';opsPanel.hidden=!['operations','archive'].includes(active);renderNetwork();
+ $('access').hidden=active!=='invite';$('records').hidden=!hasCharacter||active==='invite'||active==='account';accountPanel.hidden=active!=='account';if(active!=='account')accountForm.reset();$('assessment').hidden=active!=='assessment';$('clearance').hidden=active==='invite';net.hidden=!['message','directive','forum'].includes(active);$('netForm').hidden=active!=='forum';opsPanel.hidden=!['operations','archive'].includes(active);renderNetwork();
 }
 function renderNetwork(){
  $('netPosts').replaceChildren();if(!networkData||!['message','directive','forum'].includes(active))return;
@@ -89,4 +89,14 @@ function evidencePanel(parent,target){const area=opEl('section',null,parent);let
  });previewButton.setAttribute('aria-expanded','false');
 }}});}
 
+
+function passwordForm(parent){
+ const form=document.createElement('form');parent.append(form);const fields=[];
+ for(const [label,auto] of [['Aktuelles Passwort','current-password'],['Neues Passwort','new-password'],['Neues Passwort bestätigen','new-password']]){const l=document.createElement('label');l.textContent=label;const i=document.createElement('input');i.type='password';i.autocomplete=auto;i.required=true;if(auto==='new-password'){i.minLength=12;i.maxLength=72;}l.append(i);form.append(l);fields.push(i);}
+ const b=document.createElement('button');b.textContent='Passwort ändern';form.append(b);
+ form.onsubmit=e=>{e.preventDefault();if(b.disabled)return;run(async()=>{b.disabled=true;try{const [current,next,confirm]=fields.map(i=>i.value);if(next!==confirm)throw Error('Die neuen Passwörter stimmen nicht überein.');if(next===current)throw Error('Bitte ein anderes Passwort wählen.');if(new TextEncoder().encode(next).length>72)throw Error('Das neue Passwort darf maximal 72 UTF-8-Bytes umfassen.');const {data:{user},error:ue}=await db.auth.getUser();if(ue||!user?.email)throw Error('Bitte erneut anmelden.');const {data,error}=await db.auth.signInWithPassword({email:user.email,password:current});if(error||data.user?.id!==user.id)throw Error('Das aktuelle Passwort konnte nicht bestätigt werden.');const r=await db.auth.updateUser({password:next});if(r.error)throw r.error;form.reset();status('Passwort erfolgreich geändert.');}finally{b.disabled=false;fields[0].value='';}});};
+ return form;
+}
+
+const accountPanel=document.createElement('section');accountPanel.hidden=true;const accountTitle=document.createElement('h2');accountTitle.textContent='Kontoeinstellungen (OOC)';accountPanel.append(accountTitle);const accountForm=passwordForm(accountPanel);$('portal').insertBefore(accountPanel,$('logout'));
 run(load);
