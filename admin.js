@@ -6,7 +6,7 @@ async function run(fn){if(busy)return;busy=true;try{await fn();}catch(e){status(
 async function rpc(action,data={}){const r=await db.rpc('gm_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 function el(tag,text,parent){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(parent)parent.append(n);return n;}
 function btn(text,parent,fn){const b=el('button',text,parent);b.type='button';b.onclick=()=>run(fn);return b;}
-function clear(){gmThreadsPanel.replaceChildren();gmDirectoryPanel.replaceChildren();npcProfiles.replaceChildren();playersPanel.replaceChildren();accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
+function clear(){deviationPanel.replaceChildren();gmThreadsPanel.replaceChildren();gmDirectoryPanel.replaceChildren();npcProfiles.replaceChildren();playersPanel.replaceChildren();accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
 async function init(){clear();showPanel('Übersicht');const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();await refreshCapacity();status('Administratorzugriff bestätigt.');}
 async function refresh(){const d=await rpc('list');$('invitations').replaceChildren();$('applications').replaceChildren();if(!d.invitations.length)el('p','Keine Einladungen vorhanden.',$('invitations'));
 for(const i of d.invitations){const a=el('article',undefined,$('invitations'));el('strong',i.label,a);el('p',i.revoked_at?'Widerrufen':i.redeemed_at?'Eingelöst':new Date(i.expires_at)<new Date()?'Abgelaufen':'Offen',a);el('small','Gültig bis '+new Date(i.expires_at).toLocaleString('de-DE'),a);if(!i.revoked_at&&!i.redeemed_at)btn('Widerrufen',a,async()=>{if(confirm('Einladung widerrufen?')){await rpc('revoke',{id:i.id});await refresh();}});}
@@ -39,11 +39,12 @@ const operationsPanel=document.createElement('section'), archivePanel=document.c
 const accountPanel=document.createElement('section');heading(accountPanel,'Kontoeinstellungen');const accountForm=passwordForm(accountPanel);
 const playersPanel=document.createElement('section');
 const gmThreadsPanel=document.createElement('section'),gmDirectoryPanel=document.createElement('section');
-const panels=[['Mitglieder',gmDirectoryPanel],['Nachrichtenstränge',gmThreadsPanel],['Spieler',playersPanel],['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
+const deviationPanel=document.createElement('section');
+const panels=[['Anomalien',deviationPanel],['Mitglieder',gmDirectoryPanel],['Nachrichtenstränge',gmThreadsPanel],['Spieler',playersPanel],['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
 root.prepend(menu);for(const [,node] of panels)root.append(node);grid.remove();network.remove();
 let currentMenu='Übersicht';
 function showPanel(name){if(name!=='Kontoeinstellungen')accountForm.reset();if(name==='Übersicht'&&!root.hidden)run(refreshCapacity);currentMenu=name;for(const [label,node] of panels)node.hidden=label!==name;for(const b of menu.children){const selected=b.textContent===name;b.setAttribute('aria-current',selected?'page':'false');b.style.background=selected?'#52504b':'';b.style.borderColor=selected?'#bcb4a2':'';}}
-for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);if(label==='Spieler')run(refreshPlayers);if(label==='Mitglieder')run(refreshGmDirectory);if(label==='Nachrichtenstränge')run(refreshGmThreads);};}
+for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);if(label==='Spieler')run(refreshPlayers);if(label==='Mitglieder')run(refreshGmDirectory);if(label==='Nachrichtenstränge')run(refreshGmThreads);if(label==='Anomalien')run(refreshDeviations);};}
 
 async function orpc(action,data={}){const r=await db.rpc('operations_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 const levels=['APPLICANT','PROSPECT','OBSERVER','CUSTODIAN','ARCHIVIST','AXIOM'];
@@ -116,6 +117,29 @@ const upload=el('form',undefined,photo);const file=field(upload,'JPG, PNG, WebP 
 const history=disclosure(area,'Pseudonym- und Ranghistorie (nur Spielleitung)');for(const h of data.history)el('p',h.pseudonym+' // '+new Date(h.assigned_at).toLocaleString('de-DE'),history);
 const links=disclosure(area,'Verknüpfte Akten');for(const l of data.links){const line=el('div',undefined,links);el('p',l.kind.toUpperCase()+' // '+l.title,line);btn('Verknüpfung entfernen',line,async()=>{await profileRpc('gm_unlink',{member:member.id,id:l.id});await editPersonnel(member,area);});}
 const options=[...records.operations.map(o=>['operation:'+o.id,'FALL // '+o.reference+' // '+o.title]),...records.archive.map(a=>['archive:'+a.id,'ARCHIV // '+a.title])];if(options.length){const lf=el('form',undefined,links);const sel=field(lf,'Akte verknüpfen','select',options);el('button','Verknüpfen',lf);lf.onsubmit=e=>{e.preventDefault();run(async()=>{const [kind,id]=sel.value.split(':');await profileRpc('gm_link',{member:member.id,...(kind==='operation'?{operation:id}:{entry:id})});await editPersonnel(member,area);});};}
+}
+
+async function deviationRpc(action,data={}){const r=await db.rpc('deviation_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
+async function refreshDeviations(){
+const [records,members,variants]=await Promise.all([orpc('gm_list'),personnelRpc('gm_directory'),deviationRpc('list')]);
+if(root.hidden||currentMenu!=='Anomalien')return;
+deviationPanel.replaceChildren();heading(deviationPanel,'REALITY DEVIATIONS // Divergierende Realität');
+el('p','Eine alternative Textfassung ersetzt das Original nur für den gewählten Charakter und nur solange die Anomalie aktiv ist. Die reguläre Aktenfreigabe bleibt erforderlich. Dateianhänge bleiben unverändert.',deviationPanel);
+btn('Aktualisieren',deviationPanel,refreshDeviations);
+const docs=new Map(records.documents.map(d=>[d.id,d]));const people=new Map(members.map(m=>[m.id,m]));const cases=new Map(records.operations.map(o=>[o.id,o]));
+const docLabel=d=>(cases.get(d.operation_id)?.reference||'—')+' // '+d.title;
+const personLabel=m=>m.pseudonym+' // '+m.real_name;
+const targets=members.filter(m=>m.type==='sc'&&m.lifecycle==='active');
+const form=el('form',undefined,disclosure(deviationPanel,'Neue Dokumentenanomalie'));
+if(records.documents.length&&targets.length){
+const doc=field(form,'Bezugsdokument','select',records.documents.map(d=>[d.id,docLabel(d)]));const who=field(form,'Betroffener Charakter','select',targets.map(m=>[m.id,personLabel(m)]));const original=el('pre',undefined,form);
+const body=field(form,'Abweichende Fassung','textarea');body.maxLength=30000;body.rows=10;
+function sync(){const d=docs.get(doc.value);original.textContent='ORIGINALFASSUNG\n'+(d?.body||'');body.value=d?.body||'';}
+doc.onchange=sync;sync();el('button','Alternative Fassung als Entwurf speichern',form);
+form.onsubmit=e=>{e.preventDefault();run(async()=>{if(variants.some(v=>v.document_id===doc.value&&v.character_id===who.value)){throw Error('Für diese Kombination besteht bereits eine Anomalie. Bitte den vorhandenen Eintrag bearbeiten.');}await deviationRpc('save',{document:doc.value,character:who.value,body:body.value});await refreshDeviations();status('Anomalie inaktiv gespeichert.');});};
+}else el('p','Mindestens ein Dokument und ein aktiver SC werden benötigt.',form);
+heading(deviationPanel,'Bestehende Dokumentenanomalien');if(!variants.length)el('p','Keine Anomalien eingerichtet.',deviationPanel);
+for(const v of variants){const d=docs.get(v.document_id),m=people.get(v.character_id);if(!d||!m)continue;const card=disclosure(deviationPanel,(v.active?'AKTIV':'INAKTIV')+' // '+docLabel(d)+' // '+personLabel(m));el('p','ORIGINALFASSUNG',card);el('pre',d.body,card);const edit=el('form',undefined,card);const text=field(edit,'Abweichende Fassung','textarea');text.value=v.body;text.rows=10;text.maxLength=30000;el('button','Änderungen speichern',edit);edit.onsubmit=e=>{e.preventDefault();run(async()=>{await deviationRpc('save',{document:v.document_id,character:v.character_id,body:text.value});await refreshDeviations();status('Alternative Fassung gespeichert.');});};btn(v.active?'Anomalie deaktivieren':'Anomalie aktivieren',card,async()=>{if(!confirm(v.active?'Originalfassung wieder anzeigen?':'Abweichende Fassung für '+m.pseudonym+' aktivieren?'))return;await deviationRpc('toggle',{id:v.id,active:!v.active});await refreshDeviations();status(v.active?'Originalfassung wiederhergestellt.':'Anomalie aktiviert.');});}
 }
 $('loginform').onsubmit=e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
 $('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
