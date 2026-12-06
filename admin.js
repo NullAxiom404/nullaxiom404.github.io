@@ -120,7 +120,7 @@ const options=[...records.operations.map(o=>['operation:'+o.id,'FALL // '+o.refe
 }
 
 async function deviationRpc(action,data={}){const r=await db.rpc('deviation_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
-async function refreshDeviations(){
+async function refreshLegacyDeviations(){
 const [records,members,variants]=await Promise.all([orpc('gm_list'),personnelRpc('gm_directory'),deviationRpc('list')]);
 if(root.hidden||currentMenu!=='Anomalien')return;
 deviationPanel.replaceChildren();heading(deviationPanel,'REALITY DEVIATIONS // Divergierende Realität');
@@ -140,6 +140,51 @@ form.onsubmit=e=>{e.preventDefault();run(async()=>{if(variants.some(v=>v.documen
 }else el('p','Mindestens ein Dokument und ein aktiver SC werden benötigt.',form);
 heading(deviationPanel,'Bestehende Dokumentenanomalien');if(!variants.length)el('p','Keine Anomalien eingerichtet.',deviationPanel);
 for(const v of variants){const d=docs.get(v.document_id),m=people.get(v.character_id);if(!d||!m)continue;const card=disclosure(deviationPanel,(v.active?'AKTIV':'INAKTIV')+' // '+docLabel(d)+' // '+personLabel(m));el('p','ORIGINALFASSUNG',card);el('pre',d.body,card);const edit=el('form',undefined,card);const text=field(edit,'Abweichende Fassung','textarea');text.value=v.body;text.rows=10;text.maxLength=30000;el('button','Änderungen speichern',edit);edit.onsubmit=e=>{e.preventDefault();run(async()=>{await deviationRpc('save',{document:v.document_id,character:v.character_id,body:text.value});await refreshDeviations();status('Alternative Fassung gespeichert.');});};btn(v.active?'Anomalie deaktivieren':'Anomalie aktivieren',card,async()=>{if(!confirm(v.active?'Originalfassung wieder anzeigen?':'Abweichende Fassung für '+m.pseudonym+' aktivieren?'))return;await deviationRpc('toggle',{id:v.id,active:!v.active});await refreshDeviations();status(v.active?'Originalfassung wiederhergestellt.':'Anomalie aktiviert.');});}
+}
+
+async function realityRpc(action,data={}){const r=await db.rpc('reality_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
+async function refreshDeviations(){
+const [records,members,source,variants,legacy]=await Promise.all([orpc('gm_list'),personnelRpc('gm_directory'),realityRpc('sources'),realityRpc('list'),deviationRpc('list')]);
+if(root.hidden||currentMenu!=='Anomalien')return;
+deviationPanel.replaceChildren();heading(deviationPanel,'REALITY DEVIATIONS // Universal');
+el('p','Verändere die wahrgenommene Realität. Freigaben, tatsächliche Absender und Systemzustände bleiben unverändert. Bei Überschneidungen hat die zuletzt erstellte aktive universelle Anomalie pro Eigenschaft Vorrang.',deviationPanel);
+btn('Aktualisieren',deviationPanel,refreshDeviations);
+const cases=new Map(records.operations.map(o=>[o.id,o]));const people=new Map(members.map(m=>[m.id,m]));const targets=members.filter(m=>m.type==='sc'&&m.lifecycle==='active');
+const defs={
+ document:{label:'Dokument',rows:records.documents,fields:{title:'Titel',body:'Inhalt'},name:r=>(cases.get(r.operation_id)?.reference||'—')+' // '+r.title},
+ operation:{label:'Fallakte',rows:records.operations,fields:{reference:'Aktenzeichen',title:'Titel',briefing:'Briefing',status:'Angezeigter Status'},name:r=>r.reference+' // '+r.title},
+ report:{label:'Ermittlungsprotokoll',rows:records.reports,fields:{body:'Inhalt',author:'Angezeigter Verfasser',created_at:'Zeitstempel'},name:r=>(cases.get(r.operation_id)?.reference||'—')+' // '+r.author+' // '+new Date(r.created_at).toLocaleString('de-DE')},
+ communication:{label:'Nachricht / Forum / Direktive',rows:source.communications,fields:{body:'Inhalt',author_name:'Angezeigter Absender',created_at:'Zeitstempel'},name:r=>r.kind.toUpperCase()+' // '+r.author_name+' // '+r.body.slice(0,90)},
+ archive:{label:'Archiveintrag',rows:records.archive,fields:{title:'Titel',body:'Inhalt',category:'Kategorie'},name:r=>r.category+' // '+r.title},
+ profile:{label:'Personalakte',rows:source.profiles,fields:{biography:'Kurzbiografie',skills:'Fähigkeiten',lifecycle:'Angezeigter Personenstatus'},name:r=>r.pseudonym}
+};
+function dateLocal(value){if(!value)return '';const d=new Date(value);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
+function editForm(parent,existing){
+ const form=el('form',undefined,parent);
+ const kind=field(form,'Objekttyp','select',Object.entries(defs).map(([k,d])=>[k,d.label]));if(existing){kind.value=existing.kind;kind.disabled=true;}
+ const obj=field(form,'Bezugsobjekt','select',[]);const fields=el('div',undefined,form);
+ const scope=field(form,'Betroffene Realität','select',[['selected','Ausgewählte Charaktere'],['all','Alle zugriffsberechtigten Charaktere']]);scope.value=existing?.all_characters?'all':'selected';
+ const selection=el('div',undefined,form);const checks=[];
+ for(const m of targets){const l=el('label',undefined,selection);l.style.cssText='display:flex;align-items:center;gap:8px';const c=el('input',undefined,l);c.type='checkbox';c.style.width='auto';c.value=m.id;c.checked=existing?.character_ids?.includes(m.id)||false;l.append(document.createTextNode(m.pseudonym+' // '+m.real_name));checks.push(c);}
+ scope.onchange=()=>{selection.hidden=scope.value==='all';};scope.onchange();
+ const start=field(form,'Wirksam ab (optional, lokale Zeit)');start.type='datetime-local';start.required=false;start.value=dateLocal(existing?.starts_at);
+ const end=field(form,'Wirksam bis (optional, lokale Zeit)');end.type='datetime-local';end.required=false;end.value=dateLocal(existing?.ends_at);
+ el('p','Zeitgrenzen wirken nur bei aktivierter Anomalie und werden beim nächsten Abruf ausgewertet.',form);
+ let inputs=[];
+ function renderFields(){fields.replaceChildren();inputs=[];const d=defs[kind.value];const row=d.rows.find(r=>r.id===obj.value);if(!row)return;
+ for(const [key,label] of Object.entries(d.fields)){const box=el('section',undefined,fields);const l=el('label',undefined,box);l.style.cssText='display:flex;align-items:center;gap:8px';const c=el('input',undefined,l);c.type='checkbox';c.style.width='auto';c.checked=existing?Object.hasOwn(existing.patch,key):false;l.append(document.createTextNode(label+' verändern'));const orig=el('pre',String(row[key]??''),box);orig.style.cssText='max-height:180px;overflow:auto;white-space:pre-wrap';let inp;
+ if(key==='status'||key==='lifecycle'){const values=key==='status'?['open','closed','draft']:['active','missing','deceased'];inp=field(box,'Abweichender Wert','select',values.map(x=>[x,x.toUpperCase()]));}else{inp=field(box,'Abweichender Wert', ['body','briefing','biography','skills'].includes(key)?'textarea':'input');inp.required=false;inp.maxLength=30000;if(key==='created_at')inp.type='datetime-local';}
+ const value=existing?.patch?.[key]??row[key]??'';inp.value=key==='created_at'?dateLocal(value):String(value);inp.disabled=!c.checked;c.onchange=()=>{inp.disabled=!c.checked;};inputs.push({key,c,inp});}}
+ function renderObjects(){obj.replaceChildren();for(const r of defs[kind.value].rows){const o=el('option',defs[kind.value].name(r),obj);o.value=r.id;}if(existing){obj.value=existing.target_id;obj.disabled=true;}renderFields();}
+ kind.onchange=renderObjects;obj.onchange=renderFields;renderObjects();
+ el('button',existing?'Änderungen speichern':'Anomalie als Entwurf speichern',form);
+ form.onsubmit=e=>{e.preventDefault();run(async()=>{if(!obj.value)throw Error('Kein Bezugsobjekt');const patch={};for(const {key,c,inp} of inputs)if(c.checked){if(key==='created_at'&&!inp.value)throw Error('Zeitstempel fehlt');patch[key]=key==='created_at'?new Date(inp.value).toISOString():inp.value;}if(!Object.keys(patch).length)throw Error('Keine Eigenschaft ausgewählt');const chars=checks.filter(c=>c.checked).map(c=>c.value);await realityRpc('save',{...(existing?{id:existing.id}:{}),kind:kind.value,target:obj.value,patch,characters:chars,all_characters:scope.value==='all',starts_at:start.value?new Date(start.value).toISOString():null,ends_at:end.value?new Date(end.value).toISOString():null});await refreshDeviations();status('Anomalie gespeichert.');});};
+}
+editForm(disclosure(deviationPanel,'Neue universelle Anomalie'),null);
+heading(deviationPanel,'Universelle Anomalien');
+for(const v of variants){const def=defs[v.kind];const row=def?.rows.find(r=>r.id===v.target_id);const now=Date.now();const effective=v.active&&(!v.starts_at||Date.parse(v.starts_at)<=now)&&(!v.ends_at||Date.parse(v.ends_at)>now);const card=disclosure(deviationPanel,(effective?'WIRKSAM':v.active?'ZEITGESTEUERT / NICHT WIRKSAM':'INAKTIV')+' // '+(row?def.name(row):'Objekt fehlt')+' // '+(v.all_characters?'ALLE':v.character_ids.map(id=>people.get(id)?.pseudonym||id).join(', ')));if(row)editForm(card,v);btn(v.active?'Deaktivieren':'Aktivieren',card,async()=>{if(!confirm(v.active?'Original bzw. andere aktive Anomalien wieder anzeigen?':'Anomalie aktivieren?'))return;await realityRpc('toggle',{id:v.id,active:!v.active});await refreshDeviations();status('Anomalienstatus aktualisiert.');});}
+if(!variants.length)el('p','Keine universellen Anomalien eingerichtet.',deviationPanel);
+if(legacy.length){heading(deviationPanel,'Bestehende Dokumentenanomalien (v0.5.1)');for(const v of legacy){const doc=records.documents.find(d=>d.id===v.document_id);const card=disclosure(deviationPanel,(v.active?'AKTIV':'INAKTIV')+' // '+(doc?.title||v.document_id)+' // '+(people.get(v.character_id)?.pseudonym||v.character_id));if(doc)el('pre',doc.body,card);const form=el('form',undefined,card);const t=field(form,'Abweichende Fassung','textarea');t.value=v.body;t.maxLength=30000;el('button','Speichern',form);form.onsubmit=e=>{e.preventDefault();run(async()=>{await deviationRpc('save',{document:v.document_id,character:v.character_id,body:t.value});await refreshDeviations();});};btn(v.active?'Deaktivieren':'Aktivieren',card,async()=>{await deviationRpc('toggle',{id:v.id,active:!v.active});await refreshDeviations();});}}
 }
 $('loginform').onsubmit=e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
 $('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
