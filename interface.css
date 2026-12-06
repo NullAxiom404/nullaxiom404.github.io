@@ -13,3 +13,28 @@ body.admin-interface main{max-width:1280px}body.admin-interface .brand-header{bo
 @media(min-width:1000px){body.admin-interface #console:not([hidden]){display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;align-items:start}body.admin-interface #console>nav{display:flex!important;flex-direction:column;flex-wrap:nowrap!important;margin:0!important;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;grid-column:1;padding:9px!important}body.admin-interface #console>nav button{text-align:left;width:100%;padding:11px 12px}body.admin-interface #console>section{grid-column:2;min-width:0}}
 @media(max-width:600px){body{font-size:14px}body.player-interface:not(.authenticated) #auth{padding:16px}body.player-interface.authenticated #records{padding:12px}nav[aria-label] button{font-size:11px;min-height:44px;flex:1 1 125px!important}details[data-record-id]{padding-left:12px!important;padding-right:12px!important}body.admin-interface #console>section{padding:12px}body.admin-interface .grid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Dossiers, communication and static reality anomalies // 00.07.6 */
+.dossier-reference{display:block;color:var(--na-muted);font:11px var(--na-mono);letter-spacing:.1em;margin-bottom:5px}
+.dossier-title{display:inline-block;font:600 16px system-ui,sans-serif;letter-spacing:.015em;color:var(--na-text);max-width:100%;overflow-wrap:anywhere}
+.dossier-status{display:inline-block;font:10px var(--na-mono);letter-spacing:.06em;border:1px solid #6c6255;border-radius:3px;padding:3px 7px;margin:6px 0 0 12px;color:#d4bf9e;vertical-align:middle}
+.dossier-status[data-status=open]{color:#b4c5ae;border-color:#53684e;background:#20291e}.dossier-status[data-status=closed]{color:#b9b6b0;background:#252628;border-color:#535456}
+.dossier-clearance{display:block;width:fit-content;padding:4px 8px;background:#28241e;color:#d7c3a6;border:1px solid #514638;border-radius:3px}
+.dossier-document{border-left:2px solid #786b58;background:#121417}
+.dossier-report small{display:block;border-bottom:1px solid var(--na-border);padding-bottom:8px;margin-bottom:8px}
+.thread-contacts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:7px;margin:14px 0}
+.thread-contacts button{margin:0;text-align:left;font-family:var(--na-mono);font-size:12px}
+.thread-contacts button[aria-pressed=true]{border-color:var(--na-accent);background:var(--na-accent-soft);box-shadow:inset 3px 0 var(--na-accent)}
+.thread-contacts .unread-contact{color:#e0c49f;border-left:3px solid var(--na-accent)}
+body.player-interface #records article.outgoing-message{background:#20211f;border-left-color:#515650!important}
+body.player-interface #records article.incoming-message{background:#17191c}
+[data-visual-effect=corruption] p{font-family:var(--na-mono);letter-spacing:.025em;overflow-wrap:anywhere}
+[data-visual-effect=redaction] p{font-family:var(--na-mono);letter-spacing:.01em}
+[data-visual-effect=transmission]{border-color:#986d58!important;background:#241c19!important}
+[data-visual-effect=transmission] p{font-family:var(--na-mono);color:#e0bda6}
+[data-visual-effect=transmission]::after{content:"ERR_TRANSMISSION // DATA INTEGRITY FAILED";display:block;margin:10px 0 0;padding:7px 10px;border-left:2px solid #b68b73;background:#2c211c;color:#dbb69a;font:11px/1.5 var(--na-mono);overflow-wrap:anywhere;pointer-events:none}
+details[data-visual-effect=transmission]:not([open])::after{display:none}
+[data-visual-effect=monochrome]{filter:grayscale(1)}
+[data-visual-effect=distortion]{background-image:repeating-linear-gradient(0deg,transparent 0px,transparent 5px,#aeb3be0c 5px,#aeb3be0c 6px)!important}
+[data-visual-effect=distortion] p,[data-visual-effect=distortion] .dossier-title{text-shadow:1px 0 #9c746c80,-1px 0 #829ba280;letter-spacing:.025em}
+@media(max-width:600px){.dossier-title{font-size:15px}.dossier-status{margin:6px 0 0 6px}.dossier-reference{font-size:10px}.thread-contacts{grid-template-columns:1fr}body.player-interface #records article.outgoing-message{margin-left:5%!important}body.player-interface #records article.incoming-message{margin-right:5%!important}nav[aria-label]{padding:7px!important}body.admin-interface #console section section{padding:10px}textarea,select{min-width:0}}
