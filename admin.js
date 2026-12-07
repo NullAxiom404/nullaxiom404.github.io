@@ -267,7 +267,7 @@ let selectedAINpc='';
 async function refreshAI(){
  const data=await aiRpc('list');if(root.hidden||currentMenu!=='Autonomous Personnel')return;
  aiPanel.replaceChildren();heading(aiPanel,'AUTONOMOUS PERSONNEL // 00.09');
- el('p','Kontrollierter Testbetrieb: Antworten werden als Entwürfe erstellt und müssen durch die Leitung freigegeben werden. Die Warteschlange wird in dieser Version manuell verarbeitet.',aiPanel);
+ el('p','Automatische Verarbeitung im Minutentakt. Antwortfreigabe oder autonomer Versand je NSC. Das Forum wird separat nach dem eingestellten Intervall geprüft.',aiPanel);
  const global=el('section',undefined,aiPanel);heading(global,'Globaler Betriebszustand');
  el('p','KI: '+(data.settings.enabled?'AKTIV':'DEAKTIVIERT')+' // Verbrauch und Reservierungen diesen Monat: $'+Number(data.month_cost||0).toFixed(4),global);
  const form=el('form',undefined,global);const enabled=field(form,'KI-Steuerung','select',[['false','Aus / Notausschalter'],['true','Ein']]);enabled.value=String(data.settings.enabled);
@@ -280,19 +280,22 @@ async function refreshAI(){
  const area=el('div',undefined,profiles);
  function drawProfile(){area.replaceChildren();if(!pick.value)return;const id=pick.value;const p=data.profiles.find(x=>x.npc_id===id)||{};const f=el('form',undefined,area);
  const models=data.models.filter(m=>m.enabled);const model=field(f,'Anbieter / Modell','select',models.map(m=>[m.provider+'|'+m.model,m.provider+' // '+m.label]));model.value=(p.provider||'openai')+'|'+(p.model||'gpt-5.4-mini');if(!model.value&&models.length)model.selectedIndex=0;
- const mode=field(f,'Steuerung','select',[['manual','Manuell'],['review','KI mit Antwortfreigabe']]);mode.value=p.mode==='auto'?'review':p.mode||'manual';
+ const mode=field(f,'Steuerung','select',[['manual','Manuell'],['review','KI mit Antwortfreigabe'],['auto','Autonome KI-Steuerung']]);mode.value=p.mode||'manual';
  const personality=field(f,'Persönlichkeit und Sprachstil','textarea');personality.required=false;personality.maxLength=4000;personality.value=p.personality||'';
  const knowledge=field(f,'Freigegebenes Wissen','textarea');knowledge.required=false;knowledge.maxLength=8000;knowledge.value=p.knowledge||'';
  const rules=field(f,'Verhaltensgrenzen','textarea');rules.required=false;rules.maxLength=4000;rules.value=p.rules||'';
  const delay=field(f,'Mindestverzögerung in Minuten');delay.type='number';delay.min='0';delay.max='60';delay.value=p.delay_minutes??5;
  const limit=field(f,'Maximale Anfragen pro Tag');limit.type='number';limit.min='1';limit.max='100';limit.value=p.daily_limit??20;
- el('button','NSC-Konfiguration speichern',f);f.onsubmit=e=>{e.preventDefault();run(async()=>{const [provider,modelId]=model.value.split('|');await aiRpc('save',{id,provider,model:modelId,mode:mode.value,personality:personality.value,knowledge:knowledge.value,rules:rules.value,delay:Number(delay.value),limit:Number(limit.value)});await refreshAI();status('NSC-Konfiguration gespeichert.');});};}
+ const forum=field(f,'Forumsaktivität','select',[['false','Aus'],['true','Neue relevante Beiträge prüfen']]);forum.value=String(p.forum_enabled??false);
+ const hours=field(f,'Forum-Prüfintervall (Stunden)');hours.type='number';hours.min='1';hours.max='168';hours.value=p.forum_interval_hours??24;
+ if(p.forum_checked_at)el('small','Letzte Forumprüfung: '+new Date(p.forum_checked_at).toLocaleString('de-DE'),f);
+ el('button','NSC-Konfiguration speichern',f);f.onsubmit=e=>{e.preventDefault();run(async()=>{const [provider,modelId]=model.value.split('|');await aiRpc('save',{id,provider,model:modelId,mode:mode.value,personality:personality.value,knowledge:knowledge.value,rules:rules.value,delay:Number(delay.value),limit:Number(limit.value)});await aiRpc('forum_config',{id,enabled:forum.value==='true',hours:Number(hours.value)});await refreshAI();status('NSC-Konfiguration gespeichert.');});};}
  drawProfile();
  const queue=el('section',undefined,aiPanel);heading(queue,'Antwortwarteschlange');
  btn('Aktualisieren',queue,refreshAI);btn('Nächsten fälligen Auftrag verarbeiten',queue,async()=>{try{const r=await aiInvoke('process');status(r.message);}finally{await refreshAI();}});
  if(!data.jobs.length)el('p','Keine KI-Aufträge vorhanden.',queue);
  const states={pending:'WARTEND',processing:'IN BEARBEITUNG',review:'FREIGABE AUSSTEHEND',sent:'VERSENDET',failed:'FEHLGESCHLAGEN',cancelled:'ABGEBROCHEN'};
- for(const j of data.jobs){const c=el('article',undefined,queue);el('h3',j.alias+' // '+(states[j.state]||j.state),c);el('small','Fällig: '+new Date(j.due_at).toLocaleString('de-DE')+' // '+(j.model||'Noch kein Modell'),c);if(j.error)el('p',j.error,c);if(j.claimed_at)el('p','Kosten inkl. Reservierung: $'+Number(j.actual_cost??j.reserved_cost??0).toFixed(5)+' // Tokens: '+(j.input_tokens??'–')+' / '+(j.output_tokens??'–'),c);
+ for(const j of data.jobs){const c=el('article',undefined,queue);el('h3',j.alias+' // '+(j.channel==='forum'?'FORUM':'POSTFACH')+' // '+(states[j.state]||j.state),c);el('small','Fällig: '+new Date(j.due_at).toLocaleString('de-DE')+' // '+(j.model||'Noch kein Modell'),c);if(j.error)el('p',j.error,c);if(j.claimed_at)el('p','Kosten inkl. Reservierung: $'+Number(j.actual_cost??j.reserved_cost??0).toFixed(5)+' // Tokens: '+(j.input_tokens??'–')+' / '+(j.output_tokens??'–'),c);
  if(j.state==='review'){const t=el('textarea',undefined,c);t.value=j.draft||'';t.maxLength=4000;t.setAttribute('aria-label','Antwortentwurf');btn('Antwort freigeben und senden',c,async()=>{if(!confirm('Diese Antwort verbindlich als '+j.alias+' versenden?'))return;await aiRpc('approve',{id:j.id,draft:t.value});await refreshAI();status('Antwort veröffentlicht.');});}else if(j.draft)el('pre',j.draft,c);
  if(['pending','review','failed'].includes(j.state))btn('Auftrag verwerfen',c,async()=>{if(!confirm('Auftrag verwerfen?'))return;await aiRpc('cancel',{id:j.id});await refreshAI();});}
 }
