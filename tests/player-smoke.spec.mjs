@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 const origin='https://nullaxiom.test';
-const files={'/index.html':['text/html','index.html'],'/app.js':['text/javascript','app.js'],'/interface.css':['text/css','interface.css']};
+const files={'/index.html':['text/html','index.html'],'/app.js':['text/javascript','app.js'],'/interface.css':['text/css','interface.css'],'/case-map.js':['text/javascript','case-map.js']};
 function mock(role){
 return `let session=null;const role=${JSON.stringify(role)};const now='2026-12-07T10:00:00Z';const result=data=>({data,error:null});
 const messages=[{id:'m1',peer:'npc-1',peer_alias:'CUSTODIAN-371',peer_active:true,outgoing:false,author:'CUSTODIAN-371',body:'Testnachricht',created_at:now,unread:true}];
