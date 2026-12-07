@@ -5,13 +5,16 @@ const files={'/index.html':['text/html','index.html'],'/app.js':['text/javascrip
 function mock(role){
 return `let session=null;const role=${JSON.stringify(role)};const now='2026-12-07T10:00:00Z';const result=data=>({data,error:null});
 const messages=[{id:'m1',peer:'npc-1',peer_alias:'CUSTODIAN-371',peer_active:true,outgoing:false,author:'CUSTODIAN-371',body:'Testnachricht',created_at:now,unread:true}];
+const assessment={id:'a1',status:role==='applicant'?'draft':'accepted',questions:['Prüffrage'],answers:{'Prüffrage':'Vorhandene Antwort'},challenge:'Logikaufgabe',challenge_response:'A'};
 const posts=role==='applicant'?[]:[{id:'f1',kind:'forum',author_name:'PROSPECT-379',body:'Forumtest',created_at:now},{id:'d1',kind:'directive',author_name:'CUSTODIAN-371',body:'Direktivtest',created_at:now}];
 const cases=role==='applicant'?[]:[{id:'case-1',reference:'AZ-TEST',title:'Testfall',status:'open',writable:true,members:[{alias:'PROSPECT-378'},{alias:'PROSPECT-379'}],messages:[{id:'g1',author_name:'PROSPECT-379',body:'Gruppentest',created_at:now,unread:true,outgoing:false}]},{id:'case-2',reference:'AZ-CLOSED',title:'Archivfall',status:'closed',writable:false,members:[],messages:[]}];
 export function createClient(){return {
 auth:{getSession:async()=>result({session}),signInWithPassword:async()=>{session={user:{id:'u1'}};return result({session});},signOut:async()=>{session=null;return result({});},onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},
-from:name=>({select:()=>({order:async()=>result([{id:'sc-1',pseudonym:role.toUpperCase()+'-378',clearance:role}]),eq:()=>({single:async()=>result({id:'a1',status:'accepted',questions:[],answers:{},challenge:'',challenge_response:''})})})}),
+from:name=>({select:()=>({order:async()=>result([{id:'sc-1',pseudonym:role.toUpperCase()+'-378',clearance:role}]),eq:()=>({single:async()=>result(assessment)})})}),
 storage:{from:()=>({})},
 rpc:async(name,args)=>{const a=args?.p_action,d=args?.p_data;
+if(name==='profile_action'&&a==='read')return result({pseudonym:role.toUpperCase()+'-378',clearance:role,lifecycle:'active',biography:'Testbiografie',links:[]});
+if(name==='submit_assessment'){assessment.answers=args.p_answers;assessment.challenge_response=args.p_response;if(args.p_submit)assessment.status='submitted';return result({ok:true});}
 if(name==='operation_group_action'&&a==='list')return result(cases);
 if(name==='operation_group_action'&&a==='mark_read'){cases.find(c=>c.id===d.operation).messages.forEach(m=>{if(d.ids.includes(m.id))m.unread=false;});return result({ok:true});}
 if(name==='operation_group_action'&&a==='send'){cases.find(c=>c.id===d.operation).messages.push({id:'g2',author_name:'PROSPECT-378',body:d.body,created_at:now,outgoing:true,unread:false});return result({ok:true});}
@@ -58,4 +61,27 @@ test('investigation groups send, mark read and closed case',async({page})=>{
  await expect(page.locator('.na-chat-log')).toContainText('Gruppenantwort');
  await page.locator('.na-chat-item').filter({hasText:'Ermittlungsgruppe AZ-CLOSED'}).click();
  await expect(page.locator('.na-chat-composer')).toHaveCount(0);expect(errors).toEqual([]);
+});
+
+test('accepted assessment is part of own dossier and remains read-only',async({page})=>{
+ const errors=await prepare(page,'prospect');
+ await expect(page.getByRole('navigation').getByRole('button',{name:'Aufnahmeakte',exact:true})).toHaveCount(0);
+ await page.getByRole('navigation').getByRole('button',{name:'Meine Personalakte',exact:true}).click();
+ await expect(page.getByText('Testbiografie')).toBeVisible();
+ await page.locator('summary').filter({hasText:'Aufnahmeakte'}).click();
+ await expect(page.getByLabel('Prüffrage',{exact:true})).toHaveValue('Vorhandene Antwort');
+ await expect(page.getByLabel('Prüffrage',{exact:true})).toBeDisabled();
+ await expect(page.locator('#submit')).toBeHidden();expect(errors).toEqual([]);
+});
+test('applicant can still edit, save and submit within own dossier',async({page})=>{
+ const errors=await prepare(page,'applicant');
+ await page.getByRole('navigation').getByRole('button',{name:'Meine Personalakte',exact:true}).click();
+ await expect(page.getByLabel('Prüffrage',{exact:true})).toBeVisible();
+ await page.getByLabel('Prüffrage',{exact:true}).fill('Neue Antwort');
+ await page.locator('#save').click();
+ await expect(page.locator('#status')).toContainText('Antworten gespeichert');
+ await expect(page.getByLabel('Prüffrage',{exact:true})).toHaveValue('Neue Antwort');
+ await page.locator('#submit').click();
+ await expect(page.locator('#status')).toContainText('Bewerbung eingereicht');
+ await expect(page.locator('#response')).toBeDisabled();expect(errors).toEqual([]);
 });
