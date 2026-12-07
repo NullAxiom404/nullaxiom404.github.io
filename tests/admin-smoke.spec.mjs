@@ -25,6 +25,7 @@ export function createClient(){
    const action=args?.p_action;
    if(name==='gm_action'&&action==='check')return result({ok:true});
    if(name==='gm_action'&&action==='list')return result({invitations:[],applications:[]});
+   if(name==='gm_action'&&action==='create'){globalThis.__createdInvite=args.p_data;return result({code:'FIXTURE-INVITATION'});}
    if(name==='network_action'&&action==='gm_list'){
     if(globalThis.__failNetwork)return {data:null,error:{message:'fixture module failure'}};
     return result({npcs:[{id:'npc-1',name:'Testfigur',pseudonym:'PROSPECT-999',clearance:'prospect',lifecycle:'active',biography:'',notes:''}],characters:[],posts:[]});
@@ -82,5 +83,27 @@ test('failed NPC module does not prevent login or logout',async({page})=>{
  await expect(page.locator('#status')).toContainText('fixture module failure');
  await page.locator('#logout').click();
  await expect(page.locator('#login')).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
+test('short invitation questionnaire and editable default challenge',async({page})=>{
+ const errors=await prepare(page);await login(page);
+ await page.getByRole('navigation').getByRole('button',{name:'Einladung erstellen',exact:true}).click();
+ const questions=page.locator('#questions'),challenge=page.locator('#challenge'),solution=page.locator('#solution');
+ await expect(questions).toHaveValue(/Wie lautet Ihr Nachname\?/);
+ await expect(questions).toHaveValue(/Wie lautet Ihr Vorname\?/);
+ expect((await questions.inputValue()).split('\n')).toHaveLength(5);
+ expect(await questions.inputValue()).not.toContain('Name Ihres Charakters');
+ await expect(challenge).toHaveValue(/Genau eine dieser drei Aussagen ist wahr/);
+ await expect(solution).toHaveValue(/Mappe A/);
+ const original=await challenge.inputValue();
+ await page.locator('#label').fill('Testeinladung');
+ await challenge.fill('Individuelle Prüfaufgabe');
+ await page.getByRole('button',{name:'Einladung generieren'}).click();
+ await expect(page.locator('#code')).toHaveText('FIXTURE-INVITATION');
+ const sent=await page.evaluate(()=>globalThis.__createdInvite);
+ expect(sent.questions).toHaveLength(5);expect(sent.challenge).toBe('Individuelle Prüfaufgabe');
+ await expect(challenge).toHaveValue(original);
+ await expect(solution).toHaveValue(/Mappe A/);
  expect(errors).toEqual([]);
 });
