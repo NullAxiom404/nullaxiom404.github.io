@@ -6,6 +6,7 @@ const files={
  '/admin.html': ['text/html','admin.html'],
  '/admin.js': ['text/javascript','admin.js'],
  '/interface.css': ['text/css','interface.css'],
+ '/case-map.js': ['text/javascript','case-map.js'],
 };
 const mock=String.raw`
 const identity={id:'fixture-gm',email:'gm@example.invalid'};
