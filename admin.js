@@ -323,7 +323,21 @@ async function refreshAI(){
  el('p','KI: '+(data.settings.enabled?'AKTIV':'DEAKTIVIERT')+' // Verbrauch und Reservierungen diesen Monat: $'+Number(data.month_cost||0).toFixed(4),global);
  const form=el('form',undefined,global);const enabled=field(form,'KI-Steuerung','select',[['false','Aus / Notausschalter'],['true','Ein']]);enabled.value=String(data.settings.enabled);
  const budget=field(form,'Internes Monatsbudget (USD)');budget.type='number';budget.min='0';budget.max='100';budget.step='0.01';budget.value=data.settings.monthly_budget;
- el('button','Globale Einstellungen speichern',form);form.onsubmit=e=>{e.preventDefault();run(async()=>{await aiRpc('settings',{enabled:enabled.value==='true',budget:Number(budget.value)});await refreshAI();status('KI-Einstellungen gespeichert.');});};
+ const saveButton=el('button','Globale Einstellungen speichern',form);saveButton.type='button';
+ const feedback=el('p','',form);feedback.setAttribute('role','status');
+ async function saveGlobal(){
+ if(saveButton.disabled)return;
+ const desired=enabled.value==='true',amount=Number(budget.value);
+ if(budget.value.trim()===''||!Number.isFinite(amount)||amount<0||amount>100){feedback.textContent='Bitte ein gültiges Monatsbudget zwischen 0 und 100 USD eingeben.';return;}
+ saveButton.disabled=true;feedback.textContent='Speichere Einstellungen …';
+ try{await aiRpc('settings',{enabled:desired,budget:amount});
+ const verified=await aiRpc('list');
+ if(verified.settings.enabled!==desired||Number(verified.settings.monthly_budget)!==amount)throw Error('Die gespeicherten Werte stimmen nicht mit der Eingabe überein.');
+ status('KI-Einstellungen bestätigt: '+(desired?'AKTIV':'DEAKTIVIERT')+' // Monatsbudget '+amount+' USD');
+ if(currentMenu==='KI-Betrieb')await refreshAI();
+ }catch(e){feedback.textContent='Speichern fehlgeschlagen: '+(e.message||'Unbekannter Fehler');status(feedback.textContent);}
+ finally{saveButton.disabled=false;}}
+ saveButton.onclick=saveGlobal;form.onsubmit=e=>{e.preventDefault();void saveGlobal();};
  btn('OpenAI-Verbindung testen',global,async()=>{const r=await aiInvoke('test');status(r.message+' Verfügbare Katalogmodelle: '+(r.models.join(', ')||'Keine der hinterlegten Modell-IDs gefunden'));});
  btn('KI sofort deaktivieren',global,async()=>{await aiRpc('settings',{enabled:false,budget:Number(data.settings.monthly_budget)});await refreshAI();status('KI deaktiviert. Laufende Anfragen können nicht rückwirkend gestoppt werden.');});
 

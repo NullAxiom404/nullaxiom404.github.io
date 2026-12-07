@@ -10,6 +10,7 @@ const files={
 const mock=String.raw`
 const identity={id:'fixture-gm',email:'gm@example.invalid'};
 let session=null;
+let aiSettings={enabled:false,monthly_budget:2};
 const result=data=>({data,error:null});
 const storage={from:()=>({})};
 export function createClient(){
@@ -31,7 +32,8 @@ export function createClient(){
    if(name==='account_usage')return result({used:1,limit:50});
    if(name==='personnel_action'&&action==='gm_directory')return result([]);
    if(name==='chat_admin'&&action==='list')return result([]);
-   if(name==='ai_action'&&action==='list')return result({settings:{enabled:false,monthly_budget:2},month_cost:0,npcs:[],profiles:[],models:[],jobs:[]});
+   if(name==='ai_action'&&action==='settings'){aiSettings={enabled:args.p_data.enabled,monthly_budget:args.p_data.budget};return result({ok:true});}
+   if(name==='ai_action'&&action==='list')return result({settings:aiSettings,month_cost:0,npcs:[],profiles:[],models:[],jobs:[]});
    return {data:null,error:{message:'Unexpected mock call: '+name+' / '+action}};
   },
   storage,functions:{invoke:async()=>result({ok:true})}
@@ -79,5 +81,21 @@ test('failed NPC module does not prevent login or logout',async({page})=>{
  await expect(page.locator('#status')).toContainText('fixture module failure');
  await page.locator('#logout').click();
  await expect(page.locator('#login')).toBeVisible();
+ expect(errors).toEqual([]);
+});
+
+test('global AI settings persist and are verified after save',async({page})=>{
+ const errors=await prepare(page);await login(page);
+ await page.getByRole('navigation').getByRole('button',{name:'KI-Betrieb',exact:true}).click();
+ await page.getByLabel('KI-Steuerung',{exact:true}).selectOption('true');
+ await page.getByRole('button',{name:'Globale Einstellungen speichern',exact:true}).click();
+ await expect(page.locator('#status')).toContainText('KI-Einstellungen bestätigt: AKTIV');
+ await expect(page.getByText('KI: AKTIV //', {exact:false})).toBeVisible();
+ await page.getByRole('navigation').getByRole('button',{name:'NSC',exact:true}).click();
+ await page.getByRole('navigation').getByRole('button',{name:'KI-Betrieb',exact:true}).click();
+ await expect(page.getByLabel('KI-Steuerung',{exact:true})).toHaveValue('true');
+ await page.getByLabel('KI-Steuerung',{exact:true}).selectOption('false');
+ await page.getByRole('button',{name:'Globale Einstellungen speichern',exact:true}).click();
+ await expect(page.locator('#status')).toContainText('KI-Einstellungen bestätigt: DEAKTIVIERT');
  expect(errors).toEqual([]);
 });
