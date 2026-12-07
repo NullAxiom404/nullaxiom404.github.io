@@ -5,6 +5,7 @@ on:
       - 'admin.html'
       - 'index.html'
       - 'app.js'
+      - 'case-map.js'
       - 'admin.js'
       - 'interface.css'
       - 'tests/**'
@@ -26,4 +27,5 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node --input-type=module --check < admin.js
       - run: node --input-type=module --check < app.js
+      - run: node --input-type=module --check < case-map.js
       - run: npx playwright test tests/ --reporter=list --workers=1
