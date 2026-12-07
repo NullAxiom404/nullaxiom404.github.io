@@ -31,6 +31,7 @@ export function createClient(){
    }
    if(name==='account_usage')return result({used:1,limit:50});
    if(name==='personnel_action'&&action==='gm_directory')return result([]);
+   if(name==='operation_group_action'&&action==='gm_list')return result([{id:'case-1',reference:'AZ-TEST',title:'Testfall',status:'open',writable:true,members:[{id:'npc-1',type:'npc',alias:'PROSPECT-999'}]}]);
    if(name==='chat_admin'&&action==='list')return result([]);
    if(name==='ai_action'&&action==='list')return result({settings:{enabled:false,monthly_budget:2},month_cost:0,npcs:[],profiles:[],models:[],jobs:[]});
    return {data:null,error:{message:'Unexpected mock call: '+name+' / '+action}};
@@ -63,6 +64,7 @@ test('admin login, communication, NPC settings, AI operation, logout',async({pag
  await login(page);
  await page.getByRole('navigation').getByRole('button',{name:'Kommunikation',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Communication // Zentrale'})).toBeVisible();
+ await page.locator('.na-chat-item').filter({hasText:'Ermittlungsgruppe AZ-TEST'}).click();await expect(page.getByRole('heading',{name:'Ermittlungsgruppe AZ-TEST'})).toBeVisible();
  await page.getByRole('navigation').getByRole('button',{name:'NSC',exact:true}).click();
  await expect(page.getByText('PROSPECT-999 // Testfigur',{exact:true})).toBeVisible();
  await page.getByRole('navigation').getByRole('button',{name:'KI-Betrieb',exact:true}).click();
