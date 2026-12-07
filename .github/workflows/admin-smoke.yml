@@ -1,0 +1,26 @@
+name: Admin smoke tests
+on:
+  push:
+    paths:
+      - 'admin.html'
+      - 'admin.js'
+      - 'interface.css'
+      - 'tests/**'
+      - '.github/workflows/admin-smoke.yml'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --ignore-scripts @playwright/test@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node --input-type=module --check < admin.js
+      - run: npx playwright test tests/admin-smoke.spec.mjs --reporter=list --workers=1
