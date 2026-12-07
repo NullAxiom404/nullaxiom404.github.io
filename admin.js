@@ -269,10 +269,7 @@ async function refreshAI(){
  aiPanel.replaceChildren();heading(aiPanel,'AUTONOMOUS PERSONNEL // 00.09');
  el('p','Kontrollierter Testbetrieb: Antworten werden als Entwürfe erstellt und müssen durch die Leitung freigegeben werden. Die Warteschlange wird in dieser Version manuell verarbeitet.',aiPanel);
  const global=el('section',undefined,aiPanel);heading(global,'Globaler Betriebszustand');
- el('p','KI: '+(data.settings.enabled?'AKTIV':'DEAKTIVIERT')+' // Verbrauch und Reservierungen diesen Monat: e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
-$('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
-showPanel('Übersicht');
-run(init);+Number(data.month_cost||0).toFixed(4),global);
+ el('p','KI: '+(data.settings.enabled?'AKTIV':'DEAKTIVIERT')+' // Verbrauch und Reservierungen diesen Monat: $'+Number(data.month_cost||0).toFixed(4),global);
  const form=el('form',undefined,global);const enabled=field(form,'KI-Steuerung','select',[['false','Aus / Notausschalter'],['true','Ein']]);enabled.value=String(data.settings.enabled);
  const budget=field(form,'Internes Monatsbudget (USD)');budget.type='number';budget.min='0';budget.max='100';budget.step='0.01';budget.value=data.settings.monthly_budget;
  el('button','Globale Einstellungen speichern',form);form.onsubmit=e=>{e.preventDefault();run(async()=>{await aiRpc('settings',{enabled:enabled.value==='true',budget:Number(budget.value)});await refreshAI();status('KI-Einstellungen gespeichert.');});};
@@ -295,10 +292,7 @@ run(init);+Number(data.month_cost||0).toFixed(4),global);
  btn('Aktualisieren',queue,refreshAI);btn('Nächsten fälligen Auftrag verarbeiten',queue,async()=>{try{const r=await aiInvoke('process');status(r.message);}finally{await refreshAI();}});
  if(!data.jobs.length)el('p','Keine KI-Aufträge vorhanden.',queue);
  const states={pending:'WARTEND',processing:'IN BEARBEITUNG',review:'FREIGABE AUSSTEHEND',sent:'VERSENDET',failed:'FEHLGESCHLAGEN',cancelled:'ABGEBROCHEN'};
- for(const j of data.jobs){const c=el('article',undefined,queue);el('h3',j.alias+' // '+(states[j.state]||j.state),c);el('small','Fällig: '+new Date(j.due_at).toLocaleString('de-DE')+' // '+(j.model||'Noch kein Modell'),c);if(j.error)el('p',j.error,c);if(j.claimed_at)el('p','Kosten inkl. Reservierung: e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
-$('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
-showPanel('Übersicht');
-run(init);+Number(j.actual_cost??j.reserved_cost??0).toFixed(5)+' // Tokens: '+(j.input_tokens??'–')+' / '+(j.output_tokens??'–'),c);
+ for(const j of data.jobs){const c=el('article',undefined,queue);el('h3',j.alias+' // '+(states[j.state]||j.state),c);el('small','Fällig: '+new Date(j.due_at).toLocaleString('de-DE')+' // '+(j.model||'Noch kein Modell'),c);if(j.error)el('p',j.error,c);if(j.claimed_at)el('p','Kosten inkl. Reservierung: $'+Number(j.actual_cost??j.reserved_cost??0).toFixed(5)+' // Tokens: '+(j.input_tokens??'–')+' / '+(j.output_tokens??'–'),c);
  if(j.state==='review'){const t=el('textarea',undefined,c);t.value=j.draft||'';t.maxLength=4000;t.setAttribute('aria-label','Antwortentwurf');btn('Antwort freigeben und senden',c,async()=>{if(!confirm('Diese Antwort verbindlich als '+j.alias+' versenden?'))return;await aiRpc('approve',{id:j.id,draft:t.value});await refreshAI();status('Antwort veröffentlicht.');});}else if(j.draft)el('pre',j.draft,c);
  if(['pending','review','failed'].includes(j.state))btn('Auftrag verwerfen',c,async()=>{if(!confirm('Auftrag verwerfen?'))return;await aiRpc('cancel',{id:j.id});await refreshAI();});}
 }
