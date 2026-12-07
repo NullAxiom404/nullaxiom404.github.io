@@ -6,7 +6,7 @@ async function run(fn){if(busy)return;busy=true;try{await fn();}catch(e){status(
 async function rpc(action,data={}){const r=await db.rpc('gm_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 function el(tag,text,parent){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(parent)parent.append(n);return n;}
 function btn(text,parent,fn){const b=el('button',text,parent);b.type='button';b.onclick=()=>run(fn);return b;}
-function clear(){campaignPanel.replaceChildren();deviationPanel.replaceChildren();gmThreadsPanel.replaceChildren();gmDirectoryPanel.replaceChildren();npcProfiles.replaceChildren();playersPanel.replaceChildren();accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
+function clear(){aiPanel.replaceChildren();campaignPanel.replaceChildren();deviationPanel.replaceChildren();gmThreadsPanel.replaceChildren();gmDirectoryPanel.replaceChildren();npcProfiles.replaceChildren();playersPanel.replaceChildren();accountForm.reset();operationsPanel.replaceChildren();archivePanel.replaceChildren(); $('moderation').replaceChildren();$('sender').replaceChildren();$('recipient').replaceChildren();$('body').value=''; $('console').hidden=true;$('invitations').replaceChildren();$('applications').replaceChildren();$('issued').hidden=true;$('code').textContent=''; }
 async function init(){clear();showPanel('Übersicht');const {data:{session}}=await db.auth.getSession();$('login').hidden=!!session;$('logout').hidden=!session;if(!session)return;await rpc('check');$('console').hidden=false;await refresh();await refreshNetwork();await refreshCapacity();status('Administratorzugriff bestätigt.');}
 async function refresh(){const d=await rpc('list');$('invitations').replaceChildren();$('applications').replaceChildren();if(!d.invitations.length)el('p','Keine Einladungen vorhanden.',$('invitations'));
 for(const i of d.invitations){const a=el('article',undefined,$('invitations'));el('strong',i.label,a);el('p',i.revoked_at?'Widerrufen':i.redeemed_at?'Eingelöst':new Date(i.expires_at)<new Date()?'Abgelaufen':'Offen',a);el('small','Gültig bis '+new Date(i.expires_at).toLocaleString('de-DE'),a);if(!i.revoked_at&&!i.redeemed_at)btn('Widerrufen',a,async()=>{if(confirm('Einladung widerrufen?')){await rpc('revoke',{id:i.id});await refresh();}});}
@@ -41,11 +41,12 @@ const playersPanel=document.createElement('section');
 const gmThreadsPanel=document.createElement('section'),gmDirectoryPanel=document.createElement('section');
 const deviationPanel=document.createElement('section');
 const campaignPanel=document.createElement('section');
-const panels=[['Campaign Director',campaignPanel],['Anomalien',deviationPanel],['Mitglieder',gmDirectoryPanel],['Nachrichtenstränge',gmThreadsPanel],['Spieler',playersPanel],['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
+const aiPanel=document.createElement('section');
+const panels=[['Autonomous Personnel',aiPanel],['Campaign Director',campaignPanel],['Anomalien',deviationPanel],['Mitglieder',gmDirectoryPanel],['Nachrichtenstränge',gmThreadsPanel],['Spieler',playersPanel],['Kontoeinstellungen',accountPanel],['Fallakten',operationsPanel],['Zentralarchiv',archivePanel],['Übersicht',overview],['Einladung erstellen',recruitment],['Einladungen',invitations],['Bewerbungen & Charaktere',evaluation],['NSC',npc],['Kommunikation',send],['Moderation',mod]];
 root.prepend(menu);for(const [,node] of panels)root.append(node);grid.remove();network.remove();
 let currentMenu='Übersicht';
 function showPanel(name){if(name!=='Kontoeinstellungen')accountForm.reset();if(name==='Übersicht'&&!root.hidden)run(refreshCapacity);currentMenu=name;for(const [label,node] of panels)node.hidden=label!==name;for(const b of menu.children){const selected=b.textContent===name;b.setAttribute('aria-current',selected?'page':'false');b.style.background=selected?'#52504b':'';b.style.borderColor=selected?'#bcb4a2':'';}}
-for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);if(label==='Spieler')run(refreshPlayers);if(label==='Mitglieder')run(refreshGmDirectory);if(label==='Nachrichtenstränge')run(refreshGmThreads);if(label==='Anomalien')run(refreshDeviations);if(label==='Campaign Director')run(refreshCampaigns);};}
+for(const [label] of panels){const b=el('button',label,menu);b.type='button';b.style.margin='0';b.onclick=()=>{showPanel(label);if(label==='Fallakten'||label==='Zentralarchiv')run(refreshOps);if(label==='Spieler')run(refreshPlayers);if(label==='Mitglieder')run(refreshGmDirectory);if(label==='Nachrichtenstränge')run(refreshGmThreads);if(label==='Anomalien')run(refreshDeviations);if(label==='Campaign Director')run(refreshCampaigns);if(label==='Autonomous Personnel')run(refreshAI);};}
 
 async function orpc(action,data={}){const r=await db.rpc('operations_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
 const levels=['APPLICANT','PROSPECT','OBSERVER','CUSTODIAN','ARCHIVIST','AXIOM'];
@@ -259,6 +260,49 @@ const log=disclosure(card,'Ausführungsprotokoll');for(const l of data.log.filte
 }
 if(!data.campaigns.length)el('p','Noch keine Kampagnen angelegt.',campaignPanel);
 }
+
+async function aiRpc(action,data={}){const r=await db.rpc('ai_action',{p_action:action,p_data:data});if(r.error)throw r.error;return r.data;}
+async function aiInvoke(action){const r=await db.functions.invoke('autonomous-personnel',{body:{action}});if(r.error){let detail;try{detail=await r.error.context.json();}catch{}throw Error(detail?.error||'KI-Funktion nicht erreichbar');}if(!r.data?.ok)throw Error(r.data?.error||'KI-Anfrage fehlgeschlagen');return r.data;}
+let selectedAINpc='';
+async function refreshAI(){
+ const data=await aiRpc('list');if(root.hidden||currentMenu!=='Autonomous Personnel')return;
+ aiPanel.replaceChildren();heading(aiPanel,'AUTONOMOUS PERSONNEL // 00.09');
+ el('p','Kontrollierter Testbetrieb: Antworten werden als Entwürfe erstellt und müssen durch die Leitung freigegeben werden. Die Warteschlange wird in dieser Version manuell verarbeitet.',aiPanel);
+ const global=el('section',undefined,aiPanel);heading(global,'Globaler Betriebszustand');
+ el('p','KI: '+(data.settings.enabled?'AKTIV':'DEAKTIVIERT')+' // Verbrauch und Reservierungen diesen Monat: e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
+$('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
+showPanel('Übersicht');
+run(init);+Number(data.month_cost||0).toFixed(4),global);
+ const form=el('form',undefined,global);const enabled=field(form,'KI-Steuerung','select',[['false','Aus / Notausschalter'],['true','Ein']]);enabled.value=String(data.settings.enabled);
+ const budget=field(form,'Internes Monatsbudget (USD)');budget.type='number';budget.min='0';budget.max='100';budget.step='0.01';budget.value=data.settings.monthly_budget;
+ el('button','Globale Einstellungen speichern',form);form.onsubmit=e=>{e.preventDefault();run(async()=>{await aiRpc('settings',{enabled:enabled.value==='true',budget:Number(budget.value)});await refreshAI();status('KI-Einstellungen gespeichert.');});};
+ btn('OpenAI-Verbindung testen',global,async()=>{const r=await aiInvoke('test');status(r.message+' Verfügbare Katalogmodelle: '+(r.models.join(', ')||'Keine der hinterlegten Modell-IDs gefunden'));});
+ btn('KI sofort deaktivieren',global,async()=>{await aiRpc('settings',{enabled:false,budget:Number(data.settings.monthly_budget)});await refreshAI();status('KI deaktiviert. Laufende Anfragen können nicht rückwirkend gestoppt werden.');});
+ const profiles=el('section',undefined,aiPanel);heading(profiles,'Individuelle NSC-Konfiguration');
+ const pick=field(profiles,'NSC','select',data.npcs.map(n=>[n.id,n.alias+' // '+n.name]));if(data.npcs.some(n=>n.id===selectedAINpc))pick.value=selectedAINpc;else{selectedAINpc=data.profiles[0]?.npc_id||pick.value;pick.value=selectedAINpc;}pick.onchange=()=>{selectedAINpc=pick.value;drawProfile();};
+ const area=el('div',undefined,profiles);
+ function drawProfile(){area.replaceChildren();if(!pick.value)return;const id=pick.value;const p=data.profiles.find(x=>x.npc_id===id)||{};const f=el('form',undefined,area);
+ const models=data.models.filter(m=>m.enabled);const model=field(f,'Anbieter / Modell','select',models.map(m=>[m.provider+'|'+m.model,m.provider+' // '+m.label]));model.value=(p.provider||'openai')+'|'+(p.model||'gpt-5.4-mini');if(!model.value&&models.length)model.selectedIndex=0;
+ const mode=field(f,'Steuerung','select',[['manual','Manuell'],['review','KI mit Antwortfreigabe']]);mode.value=p.mode==='auto'?'review':p.mode||'manual';
+ const personality=field(f,'Persönlichkeit und Sprachstil','textarea');personality.required=false;personality.maxLength=4000;personality.value=p.personality||'';
+ const knowledge=field(f,'Freigegebenes Wissen','textarea');knowledge.required=false;knowledge.maxLength=8000;knowledge.value=p.knowledge||'';
+ const rules=field(f,'Verhaltensgrenzen','textarea');rules.required=false;rules.maxLength=4000;rules.value=p.rules||'';
+ const delay=field(f,'Mindestverzögerung in Minuten');delay.type='number';delay.min='0';delay.max='60';delay.value=p.delay_minutes??5;
+ const limit=field(f,'Maximale Anfragen pro Tag');limit.type='number';limit.min='1';limit.max='100';limit.value=p.daily_limit??20;
+ el('button','NSC-Konfiguration speichern',f);f.onsubmit=e=>{e.preventDefault();run(async()=>{const [provider,modelId]=model.value.split('|');await aiRpc('save',{id,provider,model:modelId,mode:mode.value,personality:personality.value,knowledge:knowledge.value,rules:rules.value,delay:Number(delay.value),limit:Number(limit.value)});await refreshAI();status('NSC-Konfiguration gespeichert.');});};}
+ drawProfile();
+ const queue=el('section',undefined,aiPanel);heading(queue,'Antwortwarteschlange');
+ btn('Aktualisieren',queue,refreshAI);btn('Nächsten fälligen Auftrag verarbeiten',queue,async()=>{try{const r=await aiInvoke('process');status(r.message);}finally{await refreshAI();}});
+ if(!data.jobs.length)el('p','Keine KI-Aufträge vorhanden.',queue);
+ const states={pending:'WARTEND',processing:'IN BEARBEITUNG',review:'FREIGABE AUSSTEHEND',sent:'VERSENDET',failed:'FEHLGESCHLAGEN',cancelled:'ABGEBROCHEN'};
+ for(const j of data.jobs){const c=el('article',undefined,queue);el('h3',j.alias+' // '+(states[j.state]||j.state),c);el('small','Fällig: '+new Date(j.due_at).toLocaleString('de-DE')+' // '+(j.model||'Noch kein Modell'),c);if(j.error)el('p',j.error,c);if(j.claimed_at)el('p','Kosten inkl. Reservierung: e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
+$('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
+showPanel('Übersicht');
+run(init);+Number(j.actual_cost??j.reserved_cost??0).toFixed(5)+' // Tokens: '+(j.input_tokens??'–')+' / '+(j.output_tokens??'–'),c);
+ if(j.state==='review'){const t=el('textarea',undefined,c);t.value=j.draft||'';t.maxLength=4000;t.setAttribute('aria-label','Antwortentwurf');btn('Antwort freigeben und senden',c,async()=>{if(!confirm('Diese Antwort verbindlich als '+j.alias+' versenden?'))return;await aiRpc('approve',{id:j.id,draft:t.value});await refreshAI();status('Antwort veröffentlicht.');});}else if(j.draft)el('pre',j.draft,c);
+ if(['pending','review','failed'].includes(j.state))btn('Auftrag verwerfen',c,async()=>{if(!confirm('Auftrag verwerfen?'))return;await aiRpc('cancel',{id:j.id});await refreshAI();});}
+}
+
 $('loginform').onsubmit=e=>{e.preventDefault();run(async()=>{const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error)throw error;await init();});};
 $('logout').onclick=()=>run(async()=>{clear();const {error}=await db.auth.signOut();if(error)throw error;await init();status('Abgemeldet.');});
 showPanel('Übersicht');
