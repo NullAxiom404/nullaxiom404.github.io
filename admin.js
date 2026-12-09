@@ -226,7 +226,7 @@ function editForm(parent,existing){
  const interval=field(config,'Intervall (Sekunden)','select',[10,20,30,60,120].map(x=>[String(x),String(x)]));interval.value='30';
  const parsed=/^(distortion|scanline|ghost|pulse|glitch):([1-5]):(static|periodic|random|opening):(10|20|30|60|120)$/.exec(String(value));if(parsed){inp.value='dynamic';effect.value=parsed[1];level.value=parsed[2];mode.value=parsed[3];interval.value=parsed[4];}
  const sample=el('article',undefined,config);el('h3','AZ-NA-XXXX // Vorschau',sample);el('p','Die vorliegende Aufzeichnung weicht vom erwarteten Zustand ab.',sample);
- let previewTimer;const preview=()=>{clearTimeout(previewTimer);sample.dataset.naEffect=effect.value;sample.dataset.naLevel=level.value;delete sample.dataset.naRunning;if(mode.value!=='static'){void sample.offsetWidth;sample.dataset.naRunning='true';previewTimer=setTimeout(()=>delete sample.dataset.naRunning,1800);}};
+ let previewTimer;const preview=()=>{clearTimeout(previewTimer);sample.dataset.naEffect=effect.value;sample.dataset.naLevel=level.value;delete sample.dataset.naRunning;delete sample.dataset.naStatic;if(mode.value==='static'){sample.dataset.naStatic='true';}else{void sample.offsetWidth;sample.dataset.naRunning='true';previewTimer=setTimeout(()=>delete sample.dataset.naRunning,1800);}};
  const sync=()=>{inp.disabled=!c.checked;config.hidden=!c.checked||inp.value!=='dynamic';interval.disabled=['static','opening'].includes(mode.value);if(!config.hidden)preview();};
  c.onchange=sync;inp.onchange=sync;for(const x of [effect,level,mode,interval])x.onchange=sync;
  const replay=el('button','Vorschau abspielen',config);replay.type='button';replay.onclick=preview;sync();
