@@ -75,13 +75,13 @@ function opButton(label,parent,fn){const b=opEl('button',label,parent);b.type='b
 const effectTimers=new Map();
 function stopEffect(node){const t=effectTimers.get(node);if(t){clearTimeout(t.timer);clearTimeout(t.end);effectTimers.delete(node);}delete node.dataset.naRunning;}
 function visualEffect(node,effect){
- stopEffect(node);delete node.dataset.naEffect;delete node.dataset.naLevel;delete node.dataset.visualEffect;
+ stopEffect(node);delete node.dataset.naEffect;delete node.dataset.naLevel;delete node.dataset.naStatic;delete node.dataset.visualEffect;
  const allowed=['corruption','redaction','transmission','monochrome','distortion'];
  if(allowed.includes(effect)){node.dataset.visualEffect=effect;return;}
  const m=/^(distortion|scanline|ghost|pulse|glitch):([1-5]):(static|periodic|random|opening):(10|20|30|60|120)$/.exec(String(effect??''));
  if(!m)return;
  const [,kind,level,mode,seconds]=m;node.dataset.naEffect=kind;node.dataset.naLevel=level;
- if(mode==='static')return;
+ if(mode==='static'){node.dataset.naStatic='true';return;}
  const t={timer:null,end:null,wasVisible:false};effectTimers.set(node,t);
  const visible=()=>node.isConnected&&!document.hidden&&node.getClientRects().length>0&&!node.closest('[hidden]')&&!document.documentElement.classList.contains('na-motion-off')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
  function tick(){
