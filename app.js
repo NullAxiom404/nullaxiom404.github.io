@@ -10,7 +10,7 @@ async function load(){
  if(recoveryMode){showRecovery();return;}
  const {data:{session}}=await db.auth.getSession();
  $('auth').hidden=!!session;$('portal').hidden=!session;
- document.body.classList.toggle('authenticated',!!session);if(!session){++profileSeq;ownProfileArea.replaceChildren();ownProfilePanel.hidden=true;assessment=null;$('questions').replaceChildren();$('response').value='';$('assessment').hidden=true;++personnelSeq;directoryPanel.replaceChildren();threadsPanel.replaceChildren();directoryPanel.hidden=true;threadsPanel.hidden=true;currentPeer=null;searchPanel.hidden=true;searchPanel.replaceChildren();unreadIds=new Set();accountPanel.hidden=true;accountForm.reset();opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
+ document.body.classList.toggle('authenticated',!!session);if(!session){clearEffectTimers();++profileSeq;ownProfileArea.replaceChildren();ownProfilePanel.hidden=true;assessment=null;$('questions').replaceChildren();$('response').value='';$('assessment').hidden=true;++personnelSeq;directoryPanel.replaceChildren();threadsPanel.replaceChildren();directoryPanel.hidden=true;threadsPanel.hidden=true;currentPeer=null;searchPanel.hidden=true;searchPanel.replaceChildren();unreadIds=new Set();accountPanel.hidden=true;accountForm.reset();opsPanel.hidden=true;opsPanel.replaceChildren();networkData=null;++requestNumber;nav.hidden=true;net.hidden=true;$('netPosts').replaceChildren();$('netBody').value='';return;}
  const {data,error}=await db.from('characters').select('id,pseudonym,clearance').order('created_at');if(error)throw error;
  $('records').hidden=!data.length;$('characters').replaceChildren();
  for(const c of data){const o=document.createElement('option');o.value=c.id;o.textContent=c.pseudonym+' // '+c.clearance.toUpperCase();$('characters').append(o);}
@@ -71,7 +71,35 @@ $('netRefresh').onclick=()=>run(loadNetwork);$('netForm').onsubmit=e=>{e.prevent
 const opsPanel=document.createElement('section');opsPanel.hidden=true;$('records').append(opsPanel);
 function opEl(tag,value,parent){const n=document.createElement(tag);if(value!==null)n.textContent=value;if(parent)parent.append(n);return n;}
 function opButton(label,parent,fn){const b=opEl('button',label,parent);b.type='button';b.onclick=()=>run(fn);return b;}
-function visualEffect(node,effect){const allowed=['corruption','redaction','transmission','monochrome','distortion'];if(allowed.includes(effect))node.dataset.visualEffect=effect;else delete node.dataset.visualEffect;}
+// Dynamic effects are presentation only. Timers never alter text, navigation or input.
+const effectTimers=new Map();
+function stopEffect(node){const t=effectTimers.get(node);if(t){clearTimeout(t.timer);clearTimeout(t.end);effectTimers.delete(node);}delete node.dataset.naRunning;}
+function visualEffect(node,effect){
+ stopEffect(node);delete node.dataset.naEffect;delete node.dataset.naLevel;delete node.dataset.visualEffect;
+ const allowed=['corruption','redaction','transmission','monochrome','distortion'];
+ if(allowed.includes(effect)){node.dataset.visualEffect=effect;return;}
+ const m=/^(distortion|scanline|ghost|pulse|glitch):([1-5]):(static|periodic|random|opening):(10|20|30|60|120)$/.exec(String(effect??''));
+ if(!m)return;
+ const [,kind,level,mode,seconds]=m;node.dataset.naEffect=kind;node.dataset.naLevel=level;
+ if(mode==='static')return;
+ const t={timer:null,end:null,wasVisible:false};effectTimers.set(node,t);
+ const visible=()=>node.isConnected&&!document.hidden&&node.getClientRects().length>0&&!node.closest('[hidden]')&&!document.documentElement.classList.contains('na-motion-off')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ function tick(){
+  if(!node.isConnected){stopEffect(node);return;}
+  const nowVisible=visible();
+  if(nowVisible&&(mode!=='opening'||!t.wasVisible)){
+   node.dataset.naRunning='true';clearTimeout(t.end);t.end=setTimeout(()=>delete node.dataset.naRunning,1800);
+  }
+  t.wasVisible=nowVisible;
+  const delay=mode==='opening'?1000:mode==='random'?Number(seconds)*1000*(.75+Math.random()*.5):Number(seconds)*1000;
+  t.timer=setTimeout(tick,delay);
+ }
+ t.timer=setTimeout(tick,mode==='opening'?250:Number(seconds)*1000);
+}
+function clearEffectTimers(){for(const node of effectTimers.keys())stopEffect(node);}
+const motionToggle=document.createElement('button');motionToggle.type='button';motionToggle.className='secondary';motionToggle.textContent='Bewegungseffekte deaktivieren (OOC)';motionToggle.setAttribute('aria-pressed','false');
+motionToggle.onclick=()=>{const off=document.documentElement.classList.toggle('na-motion-off');motionToggle.setAttribute('aria-pressed',String(off));motionToggle.textContent=off?'Bewegungseffekte aktivieren (OOC)':'Bewegungseffekte deaktivieren (OOC)';if(off)for(const node of effectTimers.keys())delete node.dataset.naRunning;};
+$('portal').insertBefore(motionToggle,$('logout'));
 function affectedText(value,effect){const s=String(value??'');if(effect==='corruption')return s.replace(/\p{L}/gu,(c,i)=>i%17===4?'�':i%23===8?'∅':c);if(effect==='redaction')return s.replace(/[\p{L}\p{N}]{5,}/gu,(word,i)=>i%3===0?'█'.repeat(Math.min(word.length,16)):word);return s;}
 function opText(body,parent){const p=opEl('p',body,parent);p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';return p;}
 async function opRpc(action,data={}){const r=await db.rpc('operations_action',{p_action:action,p_data:{character:$('characters').value,...data}});if(r.error)throw r.error;return r.data;}
