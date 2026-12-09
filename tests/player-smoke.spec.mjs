@@ -92,6 +92,9 @@ test('dynamic effect stays inside personnel content and can be disabled',async({
  const effect=page.locator('[data-na-effect="ghost"][data-na-level="5"]');
  await expect(effect).toBeVisible();
  await expect(effect).toHaveAttribute('data-na-running','true');
+ await expect(effect.locator('h2')).not.toHaveCSS('text-shadow','none');
+ await expect(effect).not.toHaveAttribute('data-na-running','true',{timeout:5000});
+ await expect(effect.locator('h2')).toHaveCSS('text-shadow','none');
  await page.getByRole('button',{name:'Bewegungseffekte deaktivieren (OOC)'}).click();
  await expect(page.locator('html')).toHaveClass(/na-motion-off/);
  await expect(effect).not.toHaveAttribute('data-na-running','true');
