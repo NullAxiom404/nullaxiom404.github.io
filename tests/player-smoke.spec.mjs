@@ -13,7 +13,7 @@ auth:{getSession:async()=>result({session}),signInWithPassword:async()=>{session
 from:name=>({select:()=>({order:async()=>result([{id:'sc-1',pseudonym:role.toUpperCase()+'-378',clearance:role}]),eq:()=>({single:async()=>result(assessment)})})}),
 storage:{from:()=>({})},
 rpc:async(name,args)=>{const a=args?.p_action,d=args?.p_data;
-if(name==='profile_action'&&a==='read')return result({pseudonym:role.toUpperCase()+'-378',clearance:role,lifecycle:'active',biography:'Testbiografie',links:[]});
+if(name==='profile_action'&&a==='read')return result({visual_effect:'ghost:5:opening:10',pseudonym:role.toUpperCase()+'-378',clearance:role,lifecycle:'active',biography:'Testbiografie',links:[]});
 if(name==='submit_assessment'){assessment.answers=args.p_answers;assessment.challenge_response=args.p_response;if(args.p_submit)assessment.status='submitted';return result({ok:true});}
 if(name==='operation_group_action'&&a==='list')return result(cases);
 if(name==='operation_group_action'&&a==='mark_read'){cases.find(c=>c.id===d.operation).messages.forEach(m=>{if(d.ids.includes(m.id))m.unread=false;});return result({ok:true});}
@@ -84,4 +84,19 @@ test('applicant can still edit, save and submit within own dossier',async({page}
  await page.locator('#submit').click();
  await expect(page.locator('#status')).toContainText('Bewerbung eingereicht');
  await expect(page.locator('#response')).toBeDisabled();expect(errors).toEqual([]);
+});
+
+test('dynamic effect stays inside personnel content and can be disabled',async({page})=>{
+ const errors=await prepare(page,'prospect');
+ await page.getByRole('navigation').getByRole('button',{name:'Meine Personalakte',exact:true}).click();
+ const effect=page.locator('[data-na-effect="ghost"][data-na-level="5"]');
+ await expect(effect).toBeVisible();
+ await expect(effect).toHaveAttribute('data-na-running','true');
+ await page.getByRole('button',{name:'Bewegungseffekte deaktivieren (OOC)'}).click();
+ await expect(page.locator('html')).toHaveClass(/na-motion-off/);
+ await expect(effect).not.toHaveAttribute('data-na-running','true');
+ await page.getByRole('navigation').getByRole('button',{name:/^Kommunikation/}).click();
+ await expect(page.getByRole('heading',{name:'COMMUNICATION // KOMMUNIKATION'})).toBeVisible();
+ await page.locator('#logout').click();
+ await expect(page.locator('#login')).toBeVisible();expect(errors).toEqual([]);
 });
